@@ -104,16 +104,19 @@ is pressed, call `fstt_warm(m, 40)`.
 
 ## Performance
 
-Apple M4 Pro, median warm latency with SME2. "NEON" is `--no-sme`, which is also what M1-M3 chips run.
+Apple M4 Pro, median warm latency. Each cell is **NEON / SME2**: NEON (`--no-sme`) is what M1-M3 chips run, SME2
+is used on M4 and later.
 
-| clip | threads | Cohere NEON | Cohere SME2 | Parakeet 110M | Parakeet v3 |
-|---|---:|---:|---:|---:|---:|
-| 5 s | 1 | 143 ms | 54 ms | 19 ms | 58 ms |
-| 5 s | 8 | 30 ms | 22 ms | 7 ms | 22 ms |
-| 10 s | 1 | 277 ms | 107 ms | 37 ms | 109 ms |
-| 10 s | 8 | 52 ms | 40 ms | 13 ms | 38 ms |
-| 25 s | 1 | 676 ms | 265 ms | 102 ms | 302 ms |
-| 25 s | 8 | 129 ms | 91 ms | 32 ms | 108 ms |
+| clip | threads | Cohere Transcribe Nano | Parakeet 110M | Parakeet v3 |
+|---|---:|---:|---:|---:|
+| 5 s | 1 | 143 / 54 ms | 43 / 19 ms | 199 / 58 ms |
+| 5 s | 8 | 30 / 22 ms | 9 / 7 ms | 35 / 22 ms |
+| 10 s | 1 | 277 / 107 ms | 83 / 37 ms | 387 / 109 ms |
+| 10 s | 8 | 52 / 40 ms | 16 / 13 ms | 63 / 38 ms |
+| 25 s | 1 | 676 / 265 ms | 217 / 102 ms | 980 / 302 ms |
+| 25 s | 8 | 129 / 91 ms | 39 / 32 ms | 155 / 108 ms |
+
+M1-M3 chips have fewer and slower cores than an M4 Pro, so expect their NEON times to be higher than this column.
 
 Methodology, more numbers and how close this is to the hardware limits: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

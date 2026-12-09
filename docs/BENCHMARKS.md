@@ -90,7 +90,16 @@ v3). Times in ms; "after 1 s idle" is the median when each run follows 1 s of id
 | v3 | en 25 s | 1 | 299.0 | 301.8 | 327.2 | 303 | 253.6 | 14.3 | 22 |
 | v3 | en 25 s | 8 | 94.0 | 108.0 | 111.0 | 833 | 80.2 | 5.5 | 26 |
 
-NEON only (`--no-sme`), 10 s clip, median: 110M 84.5 ms at 1 thread and 15.8 ms at 8; v3 384.7 ms and 61.6 ms.
+NEON only (`--no-sme`, what M1-M3 chips run), median ms:
+
+| clip | threads | 110M | v3 |
+|---|---:|---:|---:|
+| en 5 s | 1 | 42.5 | 199.3 |
+| en 5 s | 8 | 8.9 | 34.9 |
+| pt 10 s | 1 | 82.8 | 387.1 |
+| pt 10 s | 8 | 16.2 | 63.1 |
+| en 25 s | 1 | 216.7 | 980.4 |
+| en 25 s | 8 | 38.7 | 155.2 |
 
 The transducer decoder is cheap: one single-row product per step, and the LSTM only after a token, so nearly all
 the time is in the encoder. The 110M encoder at 8 threads is bound by synchronization more than arithmetic: its
