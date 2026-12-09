@@ -13,8 +13,8 @@ S1-mini is a fine-tune of Qwen3-0.6B: 28 layers, width 1024, 16 query / 8 KV hea
 keep calling it "S1-mini" by "Superwhisper". The download includes `LICENSE` and `NOTICE`.
 
 ```sh
-make llm-model     # download (pinned revision, SHA-256 checked) and convert to models/s1-mini.q8.fstt (602 MB)
-make test-llm      # tokenizer and output regression
+make s1-mini       # download (pinned revision, SHA-256 checked) and convert to models/s1-mini.q8.fstt (602 MB)
+make test-s1-mini  # tokenizer and output regression
 build/fstt-llm "hey john um just wanted to check if we're still on for three thirty tomorrow"
 ```
 
@@ -77,7 +77,7 @@ The int8 GEMMs are exact integer arithmetic. The attention kernel computes every
 with one fixed sequence of operations, whatever the tile shape, and masked weights are exactly zero.
 
 The KV cache is float16, which halves it. On 27 real dictations it changed 4 outputs by a word or a comma compared
-with a float32 cache, with no clear winner. `make test-llm` checks that 1 and 8 threads, with and without drafting, give identical text.
+with a float32 cache, with no clear winner. `make test-s1-mini` checks that 1 and 8 threads, with and without drafting, give identical text.
 
 **Prefix cache.** The KV cache stays alive between calls, and any token prefix shared with the previous call is
 reused. The system prompt and control line (69 tokens) are computed once, so a call only prefills its transcript:

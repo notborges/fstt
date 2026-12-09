@@ -1,13 +1,13 @@
 # fstt: fast on-device speech-to-text for Apple Silicon Macs.
 #
 #   make              library, command-line tools and model converter
-#   make model        download Cohere Transcribe 2 Nano and convert it to models/cohere-nano.q8.fstt
-#   make llm-model    download S1-mini by Superwhisper and convert it to models/s1-mini.q8.fstt
-#   make parakeet-110m / make parakeet-v3
+#   make cohere-nano  download Cohere Transcribe 2 Nano (14 languages) and convert it to models/cohere-nano.q8.fstt
+#   make parakeet-110m, make parakeet-v3
 #                     download NVIDIA Parakeet TDT 110M (English) or 0.6B v3 (25 languages) and convert it
-#   make test         kernel tests, then the transcripts of all 28 reference clips
-#   make test-parakeet  Parakeet transcripts against the reference, for each converted Parakeet model
-#   make test-llm     tokenizer and cleanup output checks
+#   make s1-mini      download S1-mini by Superwhisper (transcript cleanup) and convert it to models/s1-mini.q8.fstt
+#   make test         kernel tests, then the checks of every model already converted
+#   make test-cohere, make test-parakeet, make test-s1-mini
+#                     the checks of one model family
 #   make bench        latency, CPU and memory table (BENCH_ARGS="--quick --save")
 #   make SME=0        build without SME2 code (run `make clean` first)
 
@@ -23,12 +23,14 @@ endif
 LIB_SRC := $(wildcard src/core/*.c src/stt/*.c src/stt/*/*.c src/llm/*.c)
 LIB_OBJ := $(LIB_SRC:src/%.c=build/obj/%.o)
 HDRS    := $(wildcard src/include/*.h src/core/*.h src/stt/*.h src/stt/*/*.h src/llm/*.h)
-MODEL   := models/cohere-nano.q8.fstt
-LLM_MODEL := models/s1-mini.q8.fstt
+COHERE  := models/cohere-nano.q8.fstt
 PK_110M := models/parakeet-110m.q8.fstt
 PK_V3   := models/parakeet-v3.q8.fstt
+S1_MINI := models/s1-mini.q8.fstt
+CLIPS   := models/cohere-nano/tests/samples.json
 
-.PHONY: all lib model llm-model parakeet-110m parakeet-v3 test test-kernels test-llm test-parakeet bench examples clean
+.PHONY: all lib cohere-nano parakeet-110m parakeet-v3 s1-mini test-clips test test-kernels test-cohere test-parakeet \
+	test-s1-mini bench examples clean
 
 all: build/libfstt.a build/fstt build/fstt-llm build/fstt-convert
 
@@ -59,15 +61,10 @@ build/minimal: examples/minimal.c build/libfstt.a
 
 examples: build/minimal
 
-model: $(MODEL)
-$(MODEL): | build/fstt-convert
-	scripts/download-model.sh models/cohere-nano
+cohere-nano: $(COHERE)
+$(COHERE): | build/fstt-convert
+	scripts/download-cohere.sh models/cohere-nano
 	build/fstt-convert models/cohere-nano $@
-
-llm-model: $(LLM_MODEL)
-$(LLM_MODEL): | build/fstt-convert
-	scripts/download-s1-mini.sh models/s1-mini
-	build/fstt-convert models/s1-mini $@
 
 parakeet-110m: $(PK_110M)
 $(PK_110M): | build/fstt-convert
@@ -79,24 +76,40 @@ $(PK_V3): | build/fstt-convert
 	scripts/download-parakeet.sh v3 models/parakeet-v3
 	build/fstt-convert models/parakeet-v3/parakeet-tdt-0.6b-v3.nemo $@
 
+s1-mini: $(S1_MINI)
+$(S1_MINI): | build/fstt-convert
+	scripts/download-s1-mini.sh models/s1-mini
+	build/fstt-convert models/s1-mini $@
+
+# 28 reference clips (15 MB) shipped with Cohere Transcribe; the speech tests of every model use them
+test-clips: $(CLIPS)
+$(CLIPS):
+	scripts/download-cohere.sh models/cohere-nano --clips-only
+
 test-kernels: build/test_gemm
 	build/test_gemm
 
-test: test-kernels build/fstt
-	@test -f $(MODEL) || { echo "$(MODEL) not found: run 'make model' first"; exit 1; }
-	python3 tests/regress.py $(MODEL) 1
-	python3 tests/regress.py $(MODEL) 8
+test: test-kernels
+	@ran=0; \
+	if [ -f $(COHERE) ]; then $(MAKE) --no-print-directory test-cohere || exit 1; ran=1; fi; \
+	if [ -f $(PK_110M) -o -f $(PK_V3) ]; then $(MAKE) --no-print-directory test-parakeet || exit 1; ran=1; fi; \
+	if [ -f $(S1_MINI) ]; then $(MAKE) --no-print-directory test-s1-mini || exit 1; ran=1; fi; \
+	[ $$ran = 1 ] || echo "no converted model in models/: only the kernel tests ran"
 
-test-llm: build/fstt-llm
-	@test -f $(LLM_MODEL) || { echo "$(LLM_MODEL) not found: run 'make llm-model' first"; exit 1; }
-	FSTT_LLM_BIN=build/fstt-llm FSTT_LLM_MODEL=$(LLM_MODEL) python3 tests/llm_regress.py
+test-cohere: build/fstt
+	@test -f $(COHERE) || { echo "$(COHERE) not found: run 'make cohere-nano' first"; exit 1; }
+	python3 tests/regress.py $(COHERE) 1
+	python3 tests/regress.py $(COHERE) 8
 
-test-parakeet: build/fstt
-	@test -d models/cohere-nano/tests/audio || { echo "the test clips come with 'make model'"; exit 1; }
+test-parakeet: build/fstt $(CLIPS)
 	@test -f $(PK_110M) -o -f $(PK_V3) || { echo "no Parakeet model: run 'make parakeet-110m' or 'make parakeet-v3'"; exit 1; }
 	@for m in parakeet-110m parakeet-v3; do \
 		if [ -f models/$$m.q8.fstt ]; then for t in 1 8; do python3 tests/parakeet_regress.py models/$$m.q8.fstt $$m $$t || exit 1; done; fi; \
 	done
+
+test-s1-mini: build/fstt-llm
+	@test -f $(S1_MINI) || { echo "$(S1_MINI) not found: run 'make s1-mini' first"; exit 1; }
+	FSTT_LLM_BIN=build/fstt-llm FSTT_LLM_MODEL=$(S1_MINI) python3 tests/llm_regress.py
 
 bench: build/fstt
 	python3 bench/bench.py $(BENCH_ARGS)

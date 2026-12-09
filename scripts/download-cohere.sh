@@ -1,12 +1,14 @@
 #!/bin/sh
 # Download Cohere Transcribe 2 Nano (Apache-2.0) from Hugging Face at a pinned revision and verify every file.
-#   scripts/download-model.sh [dest-dir]        (default models/cohere-nano; ~0.9 GB plus ~9 MB of test clips)
+#   scripts/download-cohere.sh [dest-dir] [--clips-only]
+#     default models/cohere-nano; ~0.9 GB plus 15 MB of test clips. --clips-only fetches just the test clips.
 # Then convert:  build/fstt-convert models/cohere-nano models/cohere-nano.q8.fstt
 set -eu
 
 REPO=CohereLabs/cohere-transcribe-2.0-nano
 REV=5c711e69110b7a9759876fe2e1ad4d831ab7bdc8   # main as of 2026-12-07
 DEST=${1:-models/cohere-nano}
+CLIPS_ONLY=${2:-}
 BASE="https://huggingface.co/$REPO/resolve/$REV"
 
 # sha256 and path of every file the converter and tests read
@@ -37,7 +39,9 @@ fetch() { # sha path
 }
 
 echo "$FILES" | while read -r sha path; do
-    if [ -n "$sha" ]; then fetch "$sha" "$path"; fi
+    if [ -z "$sha" ]; then continue; fi
+    if [ "$CLIPS_ONLY" = "--clips-only" ] && [ "$path" != tests/samples.json ]; then continue; fi
+    fetch "$sha" "$path"
 done
 
 # reference clips: paths and checksums come from the verified samples.json
@@ -49,4 +53,4 @@ for s in json.load(open(sys.argv[1]))["samples"]:
     fetch "$sha" "$path"
 done
 
-echo "model files verified in $DEST"
+echo "files verified in $DEST"

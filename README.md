@@ -33,10 +33,10 @@ revision, check their SHA-256 and convert them. The engine is tuned and tested f
 
 | Model | Job | `make` | File | Source | License |
 |---|---|---|---|---|---|
-| Cohere Transcribe 2 Nano | speech to text, 14 languages | `model` | 444 MB | [CohereLabs/cohere-transcribe-2.0-nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) | Apache-2.0 |
+| Cohere Transcribe 2 Nano | speech to text, 14 languages | `cohere-nano` | 444 MB | [CohereLabs/cohere-transcribe-2.0-nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) | Apache-2.0 |
 | Parakeet TDT 110M | speech to text, English | `parakeet-110m` | 118 MB | [nvidia/parakeet-tdt_ctc-110m](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) | CC-BY-4.0 |
 | Parakeet TDT 0.6B v3 | speech to text, 25 languages | `parakeet-v3` | 648 MB | [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | CC-BY-4.0 |
-| S1-mini by Superwhisper | transcript cleanup, English | `llm-model` | | [superwhisper/s1-mini](https://huggingface.co/superwhisper/s1-mini) | Apache-2.0 + attribution term |
+| S1-mini by Superwhisper | transcript cleanup, English | `s1-mini` | | [superwhisper/s1-mini](https://huggingface.co/superwhisper/s1-mini) | Apache-2.0 + attribution term |
 
 Languages:
 - **Cohere Transcribe:** English, Portuguese, Spanish, French, German, Italian, Dutch, Polish, Greek, Arabic,
@@ -56,7 +56,7 @@ the same architecture and tokenizer format should convert, but they are untested
 ```sh
 git clone https://github.com/notborges/fstt.git && cd fstt
 make                 # build/libfstt.a, build/fstt, build/fstt-llm, build/fstt-convert
-make model           # download the model from Hugging Face (about 0.9 GB, checksum-verified) and convert it
+make cohere-nano     # download the model from Hugging Face (about 0.9 GB, checksum-verified) and convert it
 build/fstt -m models/cohere-nano.q8.fstt --lang en clip.wav
 
 make parakeet-110m   # or make parakeet-v3
@@ -95,7 +95,7 @@ fstt_free(m);
 See `examples/minimal.c` and the comments in [`fstt.h`](src/include/fstt.h) (threading, memory, limits).
 
 The model file is not bundled. Ship the `.fstt` file with your app or download it on first run
-(`scripts/download-model.sh` or `scripts/download-parakeet.sh`, then `fstt-convert`). Cohere's weights are
+(`scripts/download-cohere.sh` or `scripts/download-parakeet.sh`, then `fstt-convert`). Cohere's weights are
 Apache-2.0; NVIDIA's Parakeet weights are CC-BY-4.0, which requires crediting NVIDIA.
 
 **Latency after idle.** After about a second of idle, Apple Silicon needs about 40 ms of load to ramp up its clocks,
@@ -123,14 +123,14 @@ How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | | |
 |---|---|
 | `make` | library, command-line tools, converter |
-| `make model` | download (pinned revision, SHA-256 checked) and convert Cohere Transcribe |
-| `make parakeet-110m` / `make parakeet-v3` | the same for Parakeet |
-| `make test` | kernel tests, then all 28 reference clips in both modes at 1 and 8 threads |
-| `make test-parakeet` | Parakeet transcripts against the transformers reference (test clips from `make model`) |
+| `make cohere-nano`, `make parakeet-110m`, `make parakeet-v3`, `make s1-mini` | download a model (pinned revision, SHA-256 checked) and convert it |
+| `make test` | kernel tests, then the checks of every converted model |
+| `make test-cohere` | all 28 reference clips in both modes at 1 and 8 threads |
+| `make test-parakeet` | Parakeet transcripts against the transformers reference (fetches the 28 clips if needed) |
+| `make test-s1-mini` | cleanup tokenizer and output checks ([docs/LLM.md](docs/LLM.md)) |
 | `make test-kernels` | kernel tests only (no model needed) |
 | `make bench` | latency / CPU / memory matrix (`BENCH_ARGS="--quick --save"`) |
 | `make examples` | `build/minimal` |
-| `make llm-model` / `make test-llm` | download and convert S1-mini; tokenizer and output checks ([docs/LLM.md](docs/LLM.md)) |
 | `make SME=0` | build without SME2 code (older toolchains; `make clean` first) |
 | `swift build` | Swift Package (`Fstt`, `CFstt`) |
 

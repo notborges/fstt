@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run fstt on the clips in parakeet_ref.json and compare with the reference transcripts (transformers, float32).
-Prints exact matches and the character error rate against the reference. The clips come with `make model`.
+Prints exact matches and the character error rate against the reference. `make test-clips` downloads the clips.
 usage: tests/parakeet_regress.py MODEL.fstt parakeet-110m|parakeet-v3 [threads]"""
 import json, os, subprocess, sys
 
