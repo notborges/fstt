@@ -14,7 +14,7 @@ let package = Package(
             name: "CFstt",
             path: "src",
             publicHeadersPath: "include",
-            cSettings: [.define("ACCELERATE_NEW_LAPACK"), .headerSearchPath("core")],
+            cSettings: [.define("ACCELERATE_NEW_LAPACK"), .headerSearchPath("core"), .headerSearchPath("stt")],
             linkerSettings: [.linkedFramework("Accelerate")]
         ),
         .target(name: "Fstt", dependencies: ["CFstt"], path: "swift/Fstt"),

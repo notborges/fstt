@@ -37,6 +37,7 @@ public final class Fstt {
     /// - Parameters:
     ///   - language: ISO 639-1 code such as "en" or "pt", or nil to let the model detect it.
     ///   - clean: true drops fillers, false starts and repetitions; false gives a verbatim transcript.
+    ///   Parakeet models ignore both.
     public func transcribe(_ samples: [Float], language: String? = nil, clean: Bool = true) throws -> String {
         let seconds = Double(samples.count) / Double(Self.sampleRate)
         guard seconds <= Self.maxSeconds else { throw Failure.clipTooLong(seconds: seconds) }

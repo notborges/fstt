@@ -1,5 +1,6 @@
 /* fstt: fast on-device speech-to-text for Apple Silicon Macs.
- * Runs Cohere Transcribe 2 Nano (14 languages, clean and verbatim modes) from a memory-mapped .fstt model.
+ * Runs a memory-mapped .fstt model: Cohere Transcribe 2 Nano (14 languages, clean and verbatim modes), NVIDIA
+ * Parakeet TDT 110M (English) or NVIDIA Parakeet TDT 0.6B v3 (25 European languages, detected automatically).
  *
  *     char err[256], text[4096];
  *     fstt *m = fstt_load("models/cohere-nano.q8.fstt", err, sizeof err);
@@ -41,6 +42,7 @@ int fstt_set_sme(fstt *m, int on);
 /* Transcribe pcm: n_samples of 16 kHz mono float audio in [-1, 1], at most FSTT_MAX_SECONDS long.
  * lang:  ISO 639-1 code (en, pt, es, fr, de, it, nl, pl, el, ar, ja, ko, zh, vi), or NULL or "auto" to detect it.
  * clean: 1 drops fillers, false starts and repetitions; 0 keeps the speech verbatim.
+ * Parakeet models ignore lang and clean.
  * Writes NUL-terminated UTF-8 to out, truncated to cap bytes. Returns the text length, or -1 for bad arguments, a
  * clip that is too long, or no memory. */
 int fstt_transcribe(fstt *m, const float *pcm, int n_samples, const char *lang, int clean, char *out, size_t cap);
@@ -51,7 +53,8 @@ int fstt_transcribe(fstt *m, const float *pcm, int n_samples, const char *lang, 
 void fstt_warm(fstt *m, double ms);
 
 typedef struct {
-    double mel_ms, sub_ms, enc_ms, xkv_ms, dec_ms, total_ms; /* stage times; xkv is the cross-attention K/V */
+    double mel_ms, sub_ms, enc_ms, xkv_ms, dec_ms, total_ms; /* stage times; xkv projects the encoder output for
+                                                                the decoder (Cohere: cross-attention K/V) */
     int n_frames, n_tokens;                                  /* encoder frames (12.5 per second), output tokens */
     size_t arena_bytes;                                      /* working memory */
 } fstt_stats;

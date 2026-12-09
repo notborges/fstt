@@ -1,8 +1,15 @@
 # The .fstt model format
 
-One little-endian file, memory-mapped read-only and used in place. `fstt-convert` (`tools/convert/`) writes it from a Hugging Face
-checkpoint (`model.safetensors`, `config.json`, `tokenizer.json`, `processor_config.json`). `src/core/format.h`
-holds the C definitions. Speech models start with the magic `FST1`, language models with `FLM1`.
+One little-endian file, memory-mapped read-only and used in place. `fstt-convert` (`tools/convert/`) writes it from a
+Hugging Face checkpoint (`model.safetensors`, `config.json`, `tokenizer.json`, `processor_config.json`) or, for
+Parakeet, straight from NVIDIA's `.nemo` file. `src/core/format.h` holds the C definitions. Files start with a
+magic number:
+
+| Magic | Model |
+|---|---|
+| `FST1` | Cohere Transcribe 2 |
+| `FPK1` | Parakeet TDT |
+| `FLM1` | language model (S1-mini) |
 
 ```
 fstt_hdr_t                  magic "FST1" (0x31545346), format version (1), tensor count, model config
@@ -39,7 +46,7 @@ Each 128-byte line serves both kernels:
 - as two 64-byte SME2 vectors (16 rows x 4 columns each), read directly by `SMOPA`
 - as eight 16-byte NEON vectors (4 rows x 4 columns), the operand form of `sdot` by lane
 
-## Speech model tensors
+## Cohere Transcribe tensors
 
 | Prefix | Contents |
 |---|---|
@@ -53,6 +60,31 @@ Each 128-byte line serves both kernels:
 | `d.fln`, `d.emb` | decoder final norm, tied embedding / output projection (16384 x 1024) |
 | `vocab` | 16,384 NUL-terminated token strings |
 | `tok.meta` | uint16 per token: `0xFFFF` = special (not printed), `0x1xx` = byte-fallback token for byte `xx`, `0` = normal |
+
+## Parakeet files
+
+Same entry table and blob rules. The header is `fstt_pk_hdr_t` = `{ uint32 magic, version, n_tensors, reserved;
+fstt_pk_cfg_t cfg }`. `fstt_pk_cfg_t` holds:
+- **encoder shape:** mel bands, subsampling channels, layers, width, heads, head dim, FFN width, conv kernel
+- **decoder shape:** vocabulary size `V` (blank is token `V`), prediction network layers and width, joint width
+- **joint output:** `n_out` rows: `V + 1` token logits, then one logit per duration, then zero padding to a
+  multiple of 32
+- **decoding:** the duration values (up to 8, in frames) and `max_symbols`, the most tokens emitted on one frame
+- **constants:** the LayerNorm epsilon
+
+| Name | Contents |
+|---|---|
+| `fe.*`, `sub.*` | as in Cohere files; the subsampling uses ReLU |
+| `e<L>.ff{1,2}.{ln,lnb,up.w,up.b,dn.w,dn.b}` | macaron FFNs (0.5 folded into `dn`) |
+| `e<L>.at.{ln,lnb,qkv.w,qkv.b,pos.w,u,v,o.w,o.b}` | relative-position self-attention: Q, K, V concatenated, the position projection, the two position biases. 1/sqrt(d) is folded into Q, `u` and `v`. |
+| `e<L>.cv.{ln,lnb,pw1.w,pw1.b,dw.w,dw.b,pw2.w,pw2.b}` | conv module (BatchNorm folded into `dw`) |
+| `e<L>.out.{ln,lnb}` | the LayerNorm closing each block |
+| `p.emb` | prediction network embedding `[V + 1][d_pred]`, float32 |
+| `p.lstm<L>.{w,b}` | LSTM layer: input and hidden weights side by side `[4 d_pred][2 d_pred]`, gates i, f, g, o; biases summed |
+| `j.{pred,enc,out}.{w,b}` | joint network: prediction and encoder projections, output layer |
+| `vocab`, `tok.meta` | as in Cohere files, from the SentencePiece vocabulary in the `.nemo` file |
+
+Models without biases get zero biases, so every model has the same tensors.
 
 ## Language model files
 

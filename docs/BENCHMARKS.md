@@ -1,6 +1,7 @@
 # Benchmarks
 
-All numbers are from an Apple M4 Pro (10 performance + 4 efficiency cores, 48 GB) running the int8 model.
+All numbers are from an Apple M4 Pro (10 performance + 4 efficiency cores, 48 GB) running int8 models. Sections
+without a model name are Cohere Transcribe 2 Nano.
 Latency is wall time for one `fstt_transcribe` call. Model loading is excluded; it is a few milliseconds of
 mmap. Results vary by a few percent from run to run.
 
@@ -68,6 +69,35 @@ memory only. The model's 444 MB stay in the file cache, not in the app's memory.
 
 Times are in ms. Running 8 threads costs about 8x the CPU time of 1 thread for a 3x speedup, mostly from workers
 spinning between jobs. For battery-sensitive use, 2-4 threads is a good middle ground.
+
+## Parakeet
+
+Same machine and method, `bench/bench.py models/parakeet-110m.q8.fstt --threads 1,8 --quick` (and the same for
+v3). Times in ms; "after 1 s idle" is the median when each run follows 1 s of idle.
+
+| model | clip | thr | best | median | after 1 s idle | cpu/run | enc | dec | peak MiB |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 110M | en 5 s | 1 | 18.4 | 18.6 | 37.0 | 19 | 12.8 | 1.6 | 9 |
+| 110M | en 5 s | 8 | 7.4 | 7.4 | 22.0 | 60 | 5.8 | 0.6 | 10 |
+| 110M | pt 10 s | 1 | 36.4 | 36.6 | 61.0 | 37 | 25.6 | 2.6 | 10 |
+| 110M | pt 10 s | 8 | 12.8 | 13.1 | 26.9 | 106 | 9.6 | 1.1 | 11 |
+| 110M | en 25 s | 1 | 101.8 | 102.4 | 126.1 | 103 | 74.7 | 5.6 | 13 |
+| 110M | en 25 s | 8 | 31.1 | 31.6 | 48.1 | 252 | 23.1 | 2.5 | 15 |
+| v3 | en 5 s | 1 | 57.2 | 58.2 | 82.7 | 58 | 47.1 | 4.1 | 14 |
+| v3 | en 5 s | 8 | 21.1 | 22.1 | 41.8 | 176 | 18.0 | 1.5 | 15 |
+| v3 | pt 10 s | 1 | 108.2 | 108.8 | 135.8 | 109 | 90.2 | 5.8 | 16 |
+| v3 | pt 10 s | 8 | 36.7 | 38.0 | 58.4 | 300 | 31.4 | 2.2 | 18 |
+| v3 | en 25 s | 1 | 299.0 | 301.8 | 327.2 | 303 | 253.6 | 14.3 | 22 |
+| v3 | en 25 s | 8 | 94.0 | 108.0 | 111.0 | 833 | 80.2 | 5.5 | 26 |
+
+NEON only (`--no-sme`), 10 s clip, median: 110M 84.5 ms at 1 thread and 15.8 ms at 8; v3 384.7 ms and 61.6 ms.
+
+The transducer decoder is cheap: one single-row product per step, and the LSTM only after a token, so nearly all
+the time is in the encoder. The 110M encoder at 8 threads is bound by synchronization more than arithmetic: its
+matrices are small, and each block runs about 45 parallel jobs.
+
+**Fidelity.** On 72 English dictations, the int8 110M output is identical to the float32 output on 51 clips, with
+0.72% of characters different. The float32 output equals the transformers reference on every test clip.
 
 ## How close to the hardware
 

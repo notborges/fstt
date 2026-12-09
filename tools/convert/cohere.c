@@ -12,33 +12,6 @@
 
 #include "convert.h"
 
-static double hz_to_mel(double f) {
-    const double f_sp = 200.0 / 3.0, min_log_hz = 1000.0, min_log_mel = min_log_hz / f_sp, logstep = log(6.4) / 27.0;
-    return f >= min_log_hz ? min_log_mel + log(f / min_log_hz) / logstep : f / f_sp;
-}
-static double mel_to_hz(double m) {
-    const double f_sp = 200.0 / 3.0, min_log_hz = 1000.0, min_log_mel = min_log_hz / f_sp, logstep = log(6.4) / 27.0;
-    return m >= min_log_mel ? min_log_hz * exp(logstep * (m - min_log_mel)) : f_sp * m;
-}
-/* Slaney-normalized, Slaney-scale mel filter bank [n_mels][n_fft/2+1] (matches transformers.audio_utils). */
-static void slaney_fb(int n_fft, int n_mels, double sr, float *fb) {
-    const int nb = n_fft / 2 + 1;
-    double *hz = malloc((size_t)(n_mels + 2) * sizeof(double));
-    const double m0 = hz_to_mel(0.0), m1 = hz_to_mel(sr / 2.0);
-    for (int i = 0; i < n_mels + 2; i++) hz[i] = mel_to_hz(m0 + (m1 - m0) * i / (n_mels + 1));
-    for (int i = 0; i < n_mels; i++) {
-        const double enorm = 2.0 / (hz[i + 2] - hz[i]);
-        for (int k = 0; k < nb; k++) {
-            const double f = (sr / 2.0) * k / (nb - 1);
-            const double lower = (f - hz[i]) / (hz[i + 1] - hz[i]);
-            const double upper = (hz[i + 2] - f) / (hz[i + 2] - hz[i + 1]);
-            double v = fmax(0.0, fmin(lower, upper));
-            fb[(size_t)i * nb + k] = (float)(v * enorm);
-        }
-    }
-    free(hz);
-}
-
 int convert_cohere(const char *dir, const char *outp, jval *cfg) {
     jval *pcfg = load_json(dir, "processor_config.json");
     jval *gcfg = load_json(dir, "generation_config.json"), *tok = load_json(dir, "tokenizer.json");
@@ -118,51 +91,8 @@ int convert_cohere(const char *dir, const char *outp, jval *cfg) {
     const int dd = c->d_dec, dfd = c->dff_dec, dkd = c->dk_dec, kvd = c->H_kv_dec * dkd;
     char nm[128], o[64];
 
-    /* frontend: Hann (periodic=False) window and Slaney mel filter bank */
-    {
-        float win[400];
-        for (int n = 0; n < 400; n++) win[n] = (float)(0.5 - 0.5 * cos(2.0 * M_PI * n / 399.0));
-        put_f32("fe.window", win, 1, 400);
-        float *fb = malloc((size_t)c->n_mel * 257 * sizeof(float));
-        slaney_fb(512, c->n_mel, 16000.0, fb);
-        put_f32("fe.fb", fb, c->n_mel, 257);
-        free(fb);
-    }
-
-    /* subsampling: conv.0 (1->C 3x3 s2), conv.2/3 (dw 3x3 s2 + pw), conv.5/6, out linear */
-    {
-        float *w = st_get("encoder.pre_encode.conv.0.weight", (size_t)C * 9), *t = malloc((size_t)C * 9 * 4);
-        for (int ch = 0; ch < C; ch++) for (int k = 0; k < 9; k++) t[k * C + ch] = w[ch * 9 + k]; /* [k][C] */
-        put_f32("sub.c0.w", t, 9, C);
-        free(w);
-        float *b = st_get("encoder.pre_encode.conv.0.bias", (size_t)C);
-        put_f32("sub.c0.b", b, 1, C);
-        free(b);
-        const int dw[2] = {2, 5}, pw[2] = {3, 6};
-        for (int s = 0; s < 2; s++) {
-            snprintf(nm, sizeof nm, "encoder.pre_encode.conv.%d.weight", dw[s]);
-            w = st_get(nm, (size_t)C * 9);
-            for (int ch = 0; ch < C; ch++) for (int k = 0; k < 9; k++) t[k * C + ch] = w[ch * 9 + k];
-            snprintf(o, sizeof o, "sub.dw%d.w", s + 1); put_f32(o, t, 9, C);
-            free(w);
-            snprintf(nm, sizeof nm, "encoder.pre_encode.conv.%d.bias", dw[s]);
-            b = st_get(nm, (size_t)C); snprintf(o, sizeof o, "sub.dw%d.b", s + 1); put_f32(o, b, 1, C); free(b);
-            snprintf(nm, sizeof nm, "encoder.pre_encode.conv.%d.weight", pw[s]);
-            w = st_get(nm, (size_t)C * C); snprintf(o, sizeof o, "sub.pw%d.w", s + 1); put_mat(o, w, C, C); free(w);
-            snprintf(nm, sizeof nm, "encoder.pre_encode.conv.%d.bias", pw[s]);
-            b = st_get(nm, (size_t)C); snprintf(o, sizeof o, "sub.pw%d.b", s + 1); put_f32(o, b, 1, C); free(b);
-        }
-        free(t);
-        const int Fq = c->n_mel / 8;
-        w = st_get("encoder.pre_encode.out.weight", (size_t)de * C * Fq);
-        float *p = malloc((size_t)de * C * Fq * 4); /* torch flattens [C][F]; the engine keeps [F][C] */
-        for (int r = 0; r < de; r++)
-            for (int ch = 0; ch < C; ch++)
-                for (int f = 0; f < Fq; f++) p[(size_t)r * C * Fq + (size_t)f * C + ch] = w[(size_t)r * C * Fq + (size_t)ch * Fq + f];
-        put_mat("sub.out.w", p, de, Fq * C);
-        free(w); free(p);
-        b = st_get("encoder.pre_encode.out.bias", (size_t)de); put_f32("sub.out.b", b, 1, de); free(b);
-    }
+    put_frontend(c->n_mel);
+    put_subsampling(st_get, C, c->n_mel, de);
 
     /* encoder layers */
     const double inv_sq_e = 1.0 / sqrt((double)dke), inv_sq_d = 1.0 / sqrt((double)dkd);
@@ -204,18 +134,8 @@ int convert_cohere(const char *dir, const char *outp, jval *cfg) {
         ln = G("norm_conv.weight", (size_t)de); put_f32(N("cv.ln"), ln, 1, de); free(ln);
         float *p1 = G("conv.pointwise_conv1.weight", (size_t)2 * de * de); put_mat(N("cv.pw1.w"), p1, 2 * de, de); free(p1);
         float *p1b = G("conv.pointwise_conv1.bias", (size_t)2 * de); put_f32(N("cv.pw1.b"), p1b, 1, 2 * de); free(p1b);
-        float *bw = G("conv.batch_norm.weight", (size_t)de), *bb = G("conv.batch_norm.bias", (size_t)de);
-        float *bm = G("conv.batch_norm.running_mean", (size_t)de), *bv = G("conv.batch_norm.running_var", (size_t)de);
-        float *dw = G("conv.depthwise_conv.weight", (size_t)de * K), *db = G("conv.depthwise_conv.bias", (size_t)de);
-        float *fw = malloc((size_t)K * de * 4), *fb = malloc((size_t)de * 4);
-        for (int ch = 0; ch < de; ch++) {
-            const double s = (double)bw[ch] / sqrt((double)bv[ch] + 1e-5);
-            for (int j = 0; j < K; j++) fw[(size_t)j * de + ch] = (float)((double)dw[(size_t)ch * K + j] * s); /* [K][C] */
-            fb[ch] = (float)(((double)db[ch] - bm[ch]) * s + bb[ch]);
-        }
-        put_f32(N("cv.dw.w"), fw, K, de);
-        put_f32(N("cv.dw.b"), fb, 1, de);
-        free(bw); free(bb); free(bm); free(bv); free(dw); free(db); free(fw); free(fb);
+        snprintf(nm, sizeof nm, "encoder.layers.%d", i);
+        put_conv_dw(st_get, st_get, nm, N("cv.dw"), de, K);
         float *p2 = G("conv.pointwise_conv2.weight", (size_t)de * de); put_mat(N("cv.pw2.w"), p2, de, de); free(p2);
         float *p2b = G("conv.pointwise_conv2.bias", (size_t)de); put_f32(N("cv.pw2.b"), p2b, 1, de); free(p2b);
 #undef G

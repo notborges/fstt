@@ -44,6 +44,22 @@ typedef struct {
     uint64_t off, nbytes, scale_off;
 } fstt_ent_t;
 
+/* Parakeet TDT files (magic "FPK1"): FastConformer encoder with relative-position attention, LSTM prediction network
+ * and a joint network whose n_out rows (zero padded to a multiple of 32) hold V + 1 token logits, blank last, then
+ * n_dur duration logits. Same entry table, vocab and tok.meta as Cohere files. */
+#define FSTT_PK_MAGIC 0x314b5046u /* "FPK1" */
+typedef struct {
+    int32_t n_mel, C, L, d, H, dk, dff, ksz;
+    int32_t V, L_pred, d_pred, d_joint, n_out, n_dur, max_symbols;
+    int32_t dur[8];
+    float eps;
+} fstt_pk_cfg_t;
+
+typedef struct {
+    uint32_t magic, version, n_tensors, reserved;
+    fstt_pk_cfg_t cfg;
+} fstt_pk_hdr_t;
+
 /* Language model files (.fstt with magic "FLM1"): Qwen3-style decoder-only LM, same entry table and blob rules.
  * Tokenizer: tok.off uint32 [V+1] offsets into tok.bytes (raw bytes per token, byte-level BPE decoded),
  * tok.special uint8 [V], merges {uint64 left << 32 | right; int32 rank, merged} [n_merges] sorted by key

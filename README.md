@@ -1,34 +1,52 @@
 # fstt
 
 Fast, small, on-device speech-to-text for Apple Silicon Macs, in plain C11 with no dependencies beyond macOS. It runs
-[Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) (Apache-2.0, 14 languages,
-clean and verbatim transcripts) from a memory-mapped int8 model.
+memory-mapped int8 models:
 
-- **Fast.** A 10 s clip transcribes in about 38 ms on an M4 Pro (8 threads), about 107 ms on one thread. On M4
-  and later it runs the big matrix multiplications on the SME2 matrix units; every Apple Silicon chip gets a tuned
-  NEON path.
+- [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano): 14 languages, clean
+  and verbatim transcripts
+- [NVIDIA Parakeet TDT 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m): English, about 13 ms for 10 s of
+  audio
+- [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3): 25 European languages, detected
+  automatically
+
+- **Fast.** With Cohere Transcribe, a 10 s clip transcribes in about 38 ms on an M4 Pro (8 threads), about 107 ms
+  on one thread. On M4 and later the big matrix multiplications run on the SME2 matrix units; every Apple Silicon
+  chip gets a tuned NEON path.
 - **Small.** The 444 MB model is used in place from a read-only file mapping, so it does not count as app memory.
   A 10 s transcription needs about 14 MB of working memory (25 s: about 22 MB).
   Idle handles use no CPU.
 - **Faithful.** Outputs match Cohere's reference transcripts on its 28 bundled test clips (23/28 exact, 0.2%
-  character difference, all from int8 rounding). The float32 path matches all 56 exactly.
+  character difference, all from int8 rounding). The float32 path matches all 56 exactly. For Parakeet, the
+  float32 path matches the Hugging Face transformers reference exactly on every test clip.
 - **Embeddable.** A C library (`libfstt.a`, one header), a Swift Package, and a command-line tool.
 - **Transcript cleanup (experimental).** Also runs S1-mini by Superwhisper, an open-weights transcript cleanup model
   (fillers, punctuation, capitals, numbers), in 27-52 ms per transcript on 8 threads, with output identical to plain
   greedy decoding. See [docs/LLM.md](docs/LLM.md).
 
-Languages: English, Portuguese, Spanish, French, German, Italian, Dutch, Polish, Greek, Arabic, Japanese, Korean,
-Chinese, Vietnamese. Clips up to 35 s per call. Requires an Apple Silicon Mac (M1 or later) and macOS 14+.
+Clips up to 35 s per call. Requires an Apple Silicon Mac (M1 or later) and macOS 14+.
 
 ## Supported models
 
-The repository contains no model weights. `make model` and `make llm-model` download them from Hugging Face at a
-pinned revision, check their SHA-256 and convert them. The engine is tuned and tested for exactly these two:
+The repository contains no model weights. The `make` targets below download them from Hugging Face at a pinned
+revision, check their SHA-256 and convert them. The engine is tuned and tested for exactly these:
 
-| Model | Job | Source | License |
-|---|---|---|---|
-| Cohere Transcribe 2 Nano | speech to text, 14 languages | [CohereLabs/cohere-transcribe-2.0-nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) | Apache-2.0 |
-| S1-mini by Superwhisper | transcript cleanup, English | [superwhisper/s1-mini](https://huggingface.co/superwhisper/s1-mini) | Apache-2.0 + attribution term |
+| Model | Job | `make` | File | Source | License |
+|---|---|---|---|---|---|
+| Cohere Transcribe 2 Nano | speech to text, 14 languages | `model` | 444 MB | [CohereLabs/cohere-transcribe-2.0-nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) | Apache-2.0 |
+| Parakeet TDT 110M | speech to text, English | `parakeet-110m` | 118 MB | [nvidia/parakeet-tdt_ctc-110m](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) | CC-BY-4.0 |
+| Parakeet TDT 0.6B v3 | speech to text, 25 languages | `parakeet-v3` | 648 MB | [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | CC-BY-4.0 |
+| S1-mini by Superwhisper | transcript cleanup, English | `llm-model` | | [superwhisper/s1-mini](https://huggingface.co/superwhisper/s1-mini) | Apache-2.0 + attribution term |
+
+Languages:
+- **Cohere Transcribe:** English, Portuguese, Spanish, French, German, Italian, Dutch, Polish, Greek, Arabic,
+  Japanese, Korean, Chinese, Vietnamese.
+- **Parakeet v3:** Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek,
+  Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian,
+  Spanish, Swedish, Ukrainian.
+
+Cohere Transcribe takes a language and a clean or verbatim mode. Parakeet takes neither: it detects the language,
+and its transcripts come punctuated and capitalized.
 
 Other models are not supported. The converter checks the architecture and refuses anything else. Fine-tunes with
 the same architecture and tokenizer format should convert, but they are untested.
@@ -40,6 +58,9 @@ git clone https://github.com/notborges/fstt.git && cd fstt
 make                 # build/libfstt.a, build/fstt, build/fstt-llm, build/fstt-convert
 make model           # download the model from Hugging Face (about 0.9 GB, checksum-verified) and convert it
 build/fstt -m models/cohere-nano.q8.fstt --lang en clip.wav
+
+make parakeet-110m   # or make parakeet-v3
+build/fstt -m models/parakeet-110m.q8.fstt clip.wav
 ```
 
 `fstt` reads 16 kHz WAV files (mono or stereo, PCM16 or float32). Convert other audio with
@@ -73,8 +94,9 @@ fstt_free(m);
 
 See `examples/minimal.c` and the comments in [`fstt.h`](src/include/fstt.h) (threading, memory, limits).
 
-The model file is not bundled. Ship `cohere-nano.q8.fstt` with your app or download it on first run
-(`scripts/download-model.sh` + `fstt-convert`). Cohere's weights are Apache-2.0.
+The model file is not bundled. Ship the `.fstt` file with your app or download it on first run
+(`scripts/download-model.sh` or `scripts/download-parakeet.sh`, then `fstt-convert`). Cohere's weights are
+Apache-2.0; NVIDIA's Parakeet weights are CC-BY-4.0, which requires crediting NVIDIA.
 
 **Latency after idle.** After about a second of idle, Apple Silicon needs about 40 ms of load to ramp up its clocks,
 so the first transcription runs about 15 ms slower. When one is about to start, for example when a dictation key
@@ -82,16 +104,16 @@ is pressed, call `fstt_warm(m, 40)`.
 
 ## Performance
 
-Apple M4 Pro, median warm latency. "NEON" is `--no-sme`, which is also what M1-M3 chips run.
+Apple M4 Pro, median warm latency with SME2. "NEON" is `--no-sme`, which is also what M1-M3 chips run.
 
-| clip | threads | NEON | SME2 |
-|---|---:|---:|---:|
-| 5 s | 1 | 143 ms | 54 ms |
-| 5 s | 8 | 30 ms | 22 ms |
-| 10 s | 1 | 277 ms | 107 ms |
-| 10 s | 8 | 52 ms | 40 ms |
-| 25 s | 1 | 676 ms | 265 ms |
-| 25 s | 8 | 129 ms | 91 ms |
+| clip | threads | Cohere NEON | Cohere SME2 | Parakeet 110M | Parakeet v3 |
+|---|---:|---:|---:|---:|---:|
+| 5 s | 1 | 143 ms | 54 ms | 19 ms | 58 ms |
+| 5 s | 8 | 30 ms | 22 ms | 7 ms | 22 ms |
+| 10 s | 1 | 277 ms | 107 ms | 37 ms | 109 ms |
+| 10 s | 8 | 52 ms | 40 ms | 13 ms | 38 ms |
+| 25 s | 1 | 676 ms | 265 ms | 102 ms | 302 ms |
+| 25 s | 8 | 129 ms | 91 ms | 32 ms | 108 ms |
 
 Methodology, more numbers and how close this is to the hardware limits: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -101,8 +123,10 @@ How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | | |
 |---|---|
 | `make` | library, command-line tools, converter |
-| `make model` | download (pinned revision, SHA-256 checked) and convert the model |
+| `make model` | download (pinned revision, SHA-256 checked) and convert Cohere Transcribe |
+| `make parakeet-110m` / `make parakeet-v3` | the same for Parakeet |
 | `make test` | kernel tests, then all 28 reference clips in both modes at 1 and 8 threads |
+| `make test-parakeet` | Parakeet transcripts against the transformers reference (test clips from `make model`) |
 | `make test-kernels` | kernel tests only (no model needed) |
 | `make bench` | latency / CPU / memory matrix (`BENCH_ARGS="--quick --save"`) |
 | `make examples` | `build/minimal` |
@@ -110,18 +134,20 @@ How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | `make SME=0` | build without SME2 code (older toolchains; `make clean` first) |
 | `swift build` | Swift Package (`Fstt`, `CFstt`) |
 
-`fstt-convert <hf-dir> <out.fstt> [--f32]` converts a downloaded checkpoint. `--f32` keeps float32 weights
-(1.8 GB, exact reference numerics, about 4x slower).
+`fstt-convert <hf-dir or .nemo> <out.fstt> [--f32]` converts a downloaded checkpoint. `--f32` keeps float32
+weights (Cohere: 1.8 GB; exact reference numerics, about 4x slower).
 
 ## Layout
 
 ```
 src/include/     public C API: fstt.h (speech), fstt_llm.h (cleanup)
 src/core/        file format, W8A8 GEMM driver, NEON and SME2 kernels, worker pool, row operations
-src/stt/         Cohere Transcribe: loading, mel front end, subsampling, encoder, decoder
+src/stt/         speech models: loading, mel front end, subsampling, conv module, detokenizer
+src/stt/cohere/    Cohere Transcribe encoder and decoder
+src/stt/parakeet/  Parakeet TDT encoder and transducer decoder
 src/llm/         S1-mini: loading, BPE tokenizer, attention, forward pass, drafter, generation
 cli/             fstt and fstt-llm command-line tools
-tools/convert/   Hugging Face safetensors to .fstt converter
+tools/convert/   converter from Hugging Face safetensors and NeMo .nemo files to .fstt
 swift/           Swift wrapper (Swift Package product Fstt)
 examples/        minimal C and Swift programs
 tests/           kernel tests, transcript and cleanup regression
@@ -131,6 +157,7 @@ docs/            architecture, file format, benchmarks, cleanup model
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The Cohere Transcribe 2 Nano weights are distributed by Cohere under Apache-2.0.
+MIT, see [LICENSE](LICENSE). The Cohere Transcribe 2 Nano weights are distributed by Cohere under Apache-2.0. The
+Parakeet TDT weights are distributed by NVIDIA under CC-BY-4.0.
 S1-mini by Superwhisper is distributed by Superwhisper under Apache-2.0 with an attribution term (its LICENSE and NOTICE
 are downloaded with it).

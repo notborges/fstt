@@ -5,9 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cohere.h"
 #include "ops.h"
 #include "simd.h"
-#include "stt.h"
 
 #define XKV_ROWS 128 /* encoder frames per cross K/V projection chunk */
 #define RUNAWAY 24   /* stop after this many identical tokens in a row, keeping one */
@@ -23,7 +23,7 @@ size_t decoder_floats(const fstt_cfg_t *c, int T, int nt) {
 }
 
 void decoder_init(fstt *m, decoder *ds, const float *x, int T, carver *cv) {
-    const fstt_cfg_t *c = &m->c;
+    const fstt_cfg_t *c = &m->co->c;
     const int dd = c->d_dec, dk = c->dk_dec, H = c->H_dec, de = c->d_enc;
     const size_t self = (size_t)c->L_dec * c->H_kv_dec * c->max_len * dk;
     ds->T = T;
@@ -35,7 +35,7 @@ void decoder_init(fstt *m, decoder *ds, const float *x, int T, carver *cv) {
     const size_t kvn = (size_t)(T < XKV_ROWS ? T : XKV_ROWS) * 2 * dd;
     float *kv = self >= kvn ? ds->sk : carve(cv, kvn);
     for (int li = 0; li < c->L_dec; li++) {
-        const dlayer *l = &m->dec[li];
+        const dlayer *l = &m->co->dec[li];
         float *ck = ds->ck + (long)li * H * T * dk, *cvv = ds->cv + (long)li * H * T * dk;
         for (int t0 = 0; t0 < T; t0 += XKV_ROWS) {
             const int nr = T - t0 < XKV_ROWS ? T - t0 : XKV_ROWS;
@@ -98,12 +98,12 @@ static void attention_head(void *a, int hd, int th) {
 
 /* Run M tokens at positions pos0 .. pos0 + M - 1; the final hidden rows are left in ds->x. */
 static void step(fstt *m, decoder *ds, const int *toks, int M, int pos0) {
-    const fstt_cfg_t *c = &m->c;
+    const fstt_cfg_t *c = &m->co->c;
     const int dd = c->d_dec, dk = c->dk_dec, H = c->H_dec, Hkv = c->H_kv_dec, kvd = Hkv * dk, half = dk / 2;
     const int qkvw = dd + 2 * kvd, L = c->max_len, T = ds->T, scr_stride = scr_len(c, T);
-    for (int r = 0; r < M; r++) mat_row(&m->emb, toks[r], ds->x + (long)r * dd);
+    for (int r = 0; r < M; r++) mat_row(&m->co->emb, toks[r], ds->x + (long)r * dd);
     for (int li = 0; li < c->L_dec; li++) {
-        const dlayer *l = &m->dec[li];
+        const dlayer *l = &m->co->dec[li];
         float *sk = ds->sk + (long)li * Hkv * L * dk, *sv = ds->sv + (long)li * Hkv * L * dk;
 
         for (int r = 0; r < M; r++) rmsnorm(ds->x + (long)r * dd, dd, l->s_ln, c->eps_dec, ds->h + (long)r * dd);
@@ -111,7 +111,7 @@ static void step(fstt *m, decoder *ds, const int *toks, int M, int pos0) {
         for (int r = 0; r < M; r++) {
             const int pos = pos0 + r;
             float *row = ds->qkv + (long)r * qkvw;
-            const float *cs = m->dec_cos + (long)pos * half, *sn = m->dec_sin + (long)pos * half;
+            const float *cs = m->co->dec_cos + (long)pos * half, *sn = m->co->dec_sin + (long)pos * half;
             for (int hd = 0; hd < H; hd++) {
                 float *q = row + hd * dk;
                 rmsnorm(q, dk, l->s_qn, c->eps_dec, q);
@@ -154,9 +154,9 @@ static void step(fstt *m, decoder *ds, const int *toks, int M, int pos0) {
 
 /* Greedy next token after hidden row r of ds->x. Uses the tied embedding as the output projection. */
 static int next_token(fstt *m, decoder *ds, int r) {
-    const fstt_cfg_t *c = &m->c;
-    rmsnorm(ds->x + (long)r * c->d_dec, c->d_dec, m->d_fln, c->eps_dec, ds->h);
-    gemm_run(&m->g, &m->emb, ds->h, 1, NULL, ds->logits, 0);
+    const fstt_cfg_t *c = &m->co->c;
+    rmsnorm(ds->x + (long)r * c->d_dec, c->d_dec, m->co->d_fln, c->eps_dec, ds->h);
+    gemm_run(&m->g, &m->co->emb, ds->h, 1, NULL, ds->logits, 0);
     const float *lg = ds->logits;
     float best = lg[0];
     int bi = 0;
@@ -173,7 +173,7 @@ static int runaway(const int *seq, int n) {
 }
 
 int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], int *seq) {
-    const fstt_cfg_t *c = &m->c;
+    const fstt_cfg_t *c = &m->co->c;
     step(m, ds, prompt, NPROMPT, 0);
     int tok = next_token(m, ds, NPROMPT - 1), n = 0;
     for (int pos = NPROMPT; tok != c->eos && pos < c->max_len; pos++) {

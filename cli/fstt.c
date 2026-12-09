@@ -77,6 +77,7 @@ static void usage(const char *argv0) {
             "  --lang CODE   en, pt, es, fr, de, it, nl, pl, el, ar, ja, ko, zh, vi (default: auto-detect)\n"
             "  --clean       drop fillers, false starts and repetitions (the default)\n"
             "  --verbatim    transcribe exactly what was said\n"
+            "                (--lang, --clean and --verbatim apply to Cohere Transcribe; Parakeet detects the language)\n"
             "  -t N          threads (default: performance cores, at most 8)\n"
             "  --no-sme      do not use the SME2 matrix units of M4 and later chips\n"
             "  --bench N     transcribe each file N more times and print timing statistics\n"

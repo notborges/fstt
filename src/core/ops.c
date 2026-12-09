@@ -32,6 +32,30 @@ void rmsnorm_rows(pool *p, const float *x, int M, int D, const float *g, float e
     par_rows(p, M, rms_task, &j);
 }
 
+typedef struct { const float *x, *g, *b; float *o; int D; float eps; } lnjob;
+static void ln_task(void *a, int r, int th) {
+    (void)th;
+    const lnjob *j = a;
+    layernorm(j->x + (long)r * j->D, j->D, j->g, j->b, j->eps, j->o + (long)r * j->D);
+}
+
+void layernorm_rows(pool *p, const float *x, int M, int D, const float *g, const float *b, float eps, float *o) {
+    lnjob j = {x, g, b, o, D, eps};
+    par_rows(p, M, ln_task, &j);
+}
+
+typedef struct { float *x; int D; } silujob;
+static void silu_task(void *a, int r, int th) {
+    (void)th;
+    const silujob *j = a;
+    silu_vec(j->x + (long)r * j->D, j->D);
+}
+
+void silu_rows(pool *p, float *x, int M, int D) {
+    silujob j = {x, D};
+    par_rows(p, M, silu_task, &j);
+}
+
 typedef struct { const float *g; float *o; int ff; } swjob;
 static void swiglu_task(void *a, int r, int th) {
     (void)th;

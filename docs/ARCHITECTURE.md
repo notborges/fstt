@@ -1,6 +1,10 @@
 # How fstt works
 
-## The model
+fstt runs two speech model families on one engine. Both share the mel front end, the convolutional subsampling,
+the int8 GEMM kernels, the worker pool and the working arena. `src/stt/` holds the shared parts, `src/stt/cohere/`
+and `src/stt/parakeet/` the encoders and decoders.
+
+## Cohere Transcribe 2 Nano
 
 Cohere Transcribe 2 Nano is an encoder-decoder transformer with 456M parameters:
 
@@ -16,7 +20,7 @@ Cohere Transcribe 2 Nano is an encoder-decoder transformer with 456M parameters:
 - **Prompt.** The decoder is prompted with `<start> <ctx> <bos> <pnc> <clean|verbatim> <language>` and decodes
   greedily until end-of-text.
 
-## Where the time goes
+### Where the time goes
 
 Encoder and decoder hit opposite hardware limits:
 
@@ -38,6 +42,33 @@ On an M4 Pro at 8 threads a 10 s clip takes about 38 ms:
 | Cross-attention K/V | 0.4 ms |
 | Decoder (35 tokens) | 14-15 ms |
 
+## Parakeet TDT
+
+NVIDIA's Parakeet TDT models are transducers: a FastConformer encoder, then a small LSTM decoder that walks the
+encoder frames.
+
+| | 110M | 0.6B v3 |
+|---|---|---|
+| Languages | English | 25 European languages, detected automatically |
+| Mel bands | 80 | 128 |
+| Encoder | 17 blocks, width 512 | 24 blocks, width 1024 |
+| Prediction network | 1 LSTM layer, 640 | 2 LSTM layers, 640 |
+| Vocabulary | 1,024 | 8,192 |
+
+- **Front end and subsampling.** The same as Cohere's, with ReLU instead of SiLU in the subsampling.
+- **Encoder.** Each block runs a macaron FFN (SiLU), self-attention, the convolution module and a second FFN,
+  then a LayerNorm. Attention uses Transformer-XL relative positions: the score of query i against key j adds
+  `(q_i + v) . P[i - j]` to `(q_i + u) . k_j`, where P projects sinusoidal position encodings. Each task takes 32
+  query rows of one head. Those rows only reach T + 31 of the 2T - 1 relative positions, so the position scores
+  cost about half of a full product, and the scratch per thread stays at a few hundred KB.
+- **Token-and-duration decoding.** At encoder frame t, the joint network adds the projected frame to the projected
+  LSTM output, applies ReLU, and scores every token (blank included) and every duration (0-4 frames). A token
+  other than blank is emitted and fed to the LSTM; then t advances by the predicted duration, at least 1 after a
+  blank. The encoder projection runs once for all frames as one GEMM; each step is one single-row GEMM, plus the
+  LSTM and its projection after a token.
+- **No Python.** `fstt-convert` reads the `.nemo` file directly: a tar archive holding a PyTorch zip, whose pickle
+  is interpreted by a small stack machine that understands only what `torch.save` writes for a state dict.
+
 ## Numerics
 
 - **W8A8.** Weights are symmetric int8 with one float scale per output row. At run time each activation row is
@@ -51,8 +82,9 @@ On an M4 Pro at 8 threads a 10 s clip takes about 38 ms:
   - the 0.5 macaron residual scale into the feed-forward down projections
   - 1/sqrt(d) into the query norms
   - the decoder's encoder bridge into the cross-attention K/V projections, computed in double
+  - for Parakeet, 1/sqrt(d) into the query projection and both position biases, and the two LSTM biases into one
 
-  It also concatenates Q/K/V and gate/up into single matrices.
+  It also concatenates Q/K/V, gate/up and the LSTM input and hidden weights into single matrices.
 
 ## Kernels
 

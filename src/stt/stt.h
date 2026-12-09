@@ -1,5 +1,6 @@
-/* Cohere Transcribe 2 internals. Activations are float32. Weight GEMMs run W8A8: per-row int8 weights and
- * activations with exact int32 accumulation. */
+/* Speech-to-text internals shared by every model: the log-mel front end, the convolutional 8x subsampling, the
+ * SentencePiece vocabulary and the runtime (thread pool, GEMM scratch, working arena). Activations are float32;
+ * weight GEMMs run W8A8: per-row int8 weights and activations with exact int32 accumulation. */
 #ifndef FSTT_STT_H
 #define FSTT_STT_H
 #include <stddef.h>
@@ -12,43 +13,34 @@
 #include "pool.h"
 
 #define MAX_CLIP_SAMPLES (FSTT_MAX_SECONDS * FSTT_SAMPLE_RATE)
-#define NPROMPT 6    /* decoder prompt: start, context, BOS, punctuation, mode, language */
 #define SUB_STRIP 16 /* subsampling output frames per strip */
 
+/* conv 3x3 stride 2 (1 -> C), then twice depthwise 3x3 stride 2 + pointwise, each followed by SiLU or ReLU, then a
+ * linear map of the flattened [n_mel / 8][C] features to d. */
 typedef struct {
-    const float *ff_ln[2], *ff_gub[2], *ff_dnb[2];
-    mat ff_gu[2], ff_dn[2];
-    const float *at_ln, *qn, *kn, *aob;
-    mat qkv, ao;
-    const float *cv_ln, *pw1b, *dww, *dwb, *pw2b;
-    mat pw1, pw2;
-} elayer;
+    int C, n_mel, d, relu;
+    const float *c0w, *c0b, *dw1w, *dw1b, *pw1b, *dw2w, *dw2b, *pw2b, *outb;
+    mat pw1, pw2, out;
+} subsampler;
 
-typedef struct {
-    const float *s_ln, *s_qn, *s_kn, *x_ln, *x_qn, *x_kn, *m_ln;
-    mat s_qkv, s_o, x_q, x_kv, x_o, m_gu, m_dn;
-} dlayer;
+struct cohere;
+struct parakeet;
 
 struct fstt {
     model_file f;
-    fstt_cfg_t c;
     const float *window, *fb;
-    const float *c0w, *c0b, *dw1w, *dw1b, *pw1b, *dw2w, *dw2b, *pw2b, *outb;
-    mat pw1, pw2, out;
-    elayer *enc;
-    const float *e_fln;
-    dlayer *dec;
-    const float *d_fln;
-    mat emb;
+    subsampler sub;
+    int V;
     const char **vocab;
     const uint16_t *tokmeta;
+    struct cohere *co; /* exactly one model is set */
+    struct parakeet *pk;
 
     pool *pool;
     int nthreads, sme;
     gemm_ctx g;
     uint8_t *arena;
     size_t arena_cap;
-    float *enc_cos, *enc_sin, *dec_cos, *dec_sin;
     fstt_stats stats;
     char info[256];
 };
@@ -60,26 +52,38 @@ static inline float *carve(carver *c, size_t n_floats) {
     c->p += (n_floats * sizeof(float) + 63) & ~(size_t)63;
     return r;
 }
+/* Grow the arena to hold n_floats (alignment slack included by the caller) and start carving at its beginning. */
+int arena_reserve(fstt *m, size_t n_floats, carver *cv);
 
-/* Arena sizes in floats, including alignment slack. */
-size_t subsample_floats(const fstt_cfg_t *c);
-size_t encoder_floats(const fstt_cfg_t *c, int T, int nthreads);
-size_t decoder_floats(const fstt_cfg_t *c, int T, int nthreads);
+/* Map the front-end and subsampling weights (fe.*, sub.*) and the vocabulary (vocab, tok.meta). */
+void load_frontend(fstt *m, int n_mel, int C, int d, int relu);
+void load_vocab(fstt *m, int V);
+/* Token ids to UTF-8 text without leading or trailing spaces; returns the length. */
+size_t detokenize(const fstt *m, const int *toks, int n, char *out, size_t cap);
 
+/* Encoder frames for Tm mel frames: three stride-2 convolutions. */
+static inline int subsampled_frames(int Tm) {
+    const int T1 = (Tm - 1) / 2 + 1, T2 = (T1 - 1) / 2 + 1;
+    return (T2 - 1) / 2 + 1;
+}
+/* Arena floats the front end needs for Tm mel frames, including alignment slack. */
+size_t frontend_floats(const fstt *m, int Tm);
 void mel_features(fstt *m, const float *pcm, int n, int n_mel_frames, float *mel);
-/* 8x subsampling of mel[n_mel_frames][n_mel] into x[T][d_enc]. */
+/* 8x subsampling of mel[n_mel_frames][n_mel] into x[T][d]. */
 void subsample(fstt *m, const float *mel, int n_mel_frames, int T, float *x, carver *cv);
-void encoder(fstt *m, float *x, int T, carver cv);
 
-typedef struct {
-    int T;
-    float *ck, *cv; /* cross-attention K/V [L][H][T][dk] */
-    float *sk, *sv; /* self-attention K/V [L][Hkv][max_len][dk] */
-    float *x, *h, *qkv, *att, *g, *mid, *scr, *logits;
-} decoder;
-/* Carve decoder state and project the cross-attention K/V of the encoder output x[T]. */
-void decoder_init(fstt *m, decoder *ds, const float *x, int T, carver *cv);
-/* Greedy decoding after the prompt. seq needs room for max_len tokens; returns the number generated. */
-int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], int *seq);
+/* Conformer convolution module between its pointwise convolutions: GLU of in[T][2d] into mid[T][d], then a
+ * depthwise convolution over time (kernel K, same padding, BatchNorm folded into w [K][d] and b) and SiLU into out. */
+void glu_dwconv(pool *p, const float *in, int T, int d, const float *w, const float *b, int K, float *mid, float *out);
+
+int cohere_load(fstt *m);
+void cohere_free(fstt *m);
+void cohere_describe(fstt *m);
+int cohere_transcribe(fstt *m, const float *pcm, int n, const char *lang, int clean, char *out, size_t cap);
+
+int parakeet_load(fstt *m);
+void parakeet_free(fstt *m);
+void parakeet_describe(fstt *m);
+int parakeet_transcribe(fstt *m, const float *pcm, int n, char *out, size_t cap);
 
 #endif

@@ -1,0 +1,27 @@
+{
+ "source": "Hugging Face transformers 5.24.1 ParakeetForTDT in float32, greedy decoding, on the Cohere test clips",
+ "parakeet-110m": {
+  "en_us-1671__row_000110.wav": "Congress began funding the Obsidity Initiative in fiscal two thousand five and specified that the FBI must devote ten agents to adult pornography.",
+  "en_us-1852__row_000300.wav": "Appropriate use of blogs can empower students to become more analytical and critical. Through actively responding to internet materials, students can define their positions in the context of others, writing as well outline with their perspectives on particular issues two thousand two."
+ },
+ "parakeet-v3": {
+  "de_de-1756__row_000453.wav": "Am späten Sonntag kündigte der Präsident der Vereinigten Staaten Donald Trump in einer durch den Pressesekretär verlesenen Erklärung an, dass die US-Truppen Syrien verlassen würden.",
+  "de_de-1919__row_000298.wav": "Die Stadt ist auch der Ausgangspunkt für die Besteigung des Vulkans Nyragongo sowie für einige der billigsten Berggorilla-Trekking-Touren in Afrika.",
+  "el_gr-1752__row_000511.wav": "Ω εκ τούτου, 2 είδη ψαριών έχουν εξαφανιστεί, και δύο άλλα είναι υπό εξαφάνισση, συμπεριλαμβανό του μεγάπτερου κυπρίου.",
+  "el_gr-1716__row_000235.wav": "Ο ιστόπο καλλιτεχνικών νέων TMZ υποστηρίζει ότι ο φωτογράφο σταμάτησε το όχημά του στην άλλη πλευρά τη λεωφόρου σε πουλβέντα και επιχείρησε να τραβήξει φωτογραφίε από τον πλόκο τη αστυνομία πριν διασχίσει το δρόμο και συνεχίσει, αναγκάζοντα τον αστυνομικό από την υπηρεσία Highway Πατρόλου τη Καλφόρια που διεργούσε τη στάση τη κυκλοφορία να του δώσει συντολή να γυρίσει πίσω δύο φορέ.",
+  "en_us-1671__row_000110.wav": "Congress began funding the Obscenity Initiative in fiscal 2005 and specified that the FBI must devote 10 agents to adult pornography.",
+  "en_us-1852__row_000300.wav": "Appropriate use of blogs can empower students to become more analytical and critical. Through actively responding to internet materials, students can define their positions in the context of others. Writing as well outlined with their perspectives on particular issues.",
+  "es_419-1664__row_000265.wav": "Agite ambos polvos secos juntos y después de hacerlo con las manos higienizadas y húmedas, exprímalos para formar una bola.",
+  "es_419-1729__row_000047.wav": "Por ejemplo, todos los años, los alumnos de la escuela Bennett en Carolina del Norte diseñan una página web acerca de su viaje a la capital del estado. Y cada año la página se actualiza, pero se conservan en línea las versiones previas en la forma de álbum de recuerdos.",
+  "fr_fr-1765__row_000184.wav": "Depuis la fondation d'Azuncion en quinze cent trente, le Paraguay a réussi à conserver une grande partie de son caractère et de son identité autochtones.",
+  "fr_fr-1735__row_000425.wav": "Des chercheurs de l'université de Princeton aux États-Unis et de l'université d'Uppsella en Suède ont indiqué que la nouvelle espèce avait évolué en seulement deux générations, bien que ce processus a été estimé beaucoup plus long suite à la reproduction entre un pinson de Darwin endémique, Jospisa Force, et le pinson immigrant un bec conique, Jospisa Cunis Roistris.",
+  "it_it-1694__row_000233.wav": "I bambini vengono dati in affido per vari motivi, che vanno dall'abbandono agli abusi, se non addirittura all'estorsione.",
+  "it_it-1842__row_000443.wav": "Siccome il piumaggio del dinosauro non è dotato della struttura di base, il cosiddetto arachide, ma ha invece altre caratteristiche tipiche delle piume: barbe e barbule. I ricercatori hanno concluso che arachide sia probabilmente il risultato di uno sviluppo evolutivo, successivo a tali caratteristiche.",
+  "nl_nl-1689__row_000342.wav": "Europa is een relatief klein continent, maar met veel onafhankelijke landen. Normaal gesproken moeten reizigers tussen verschillende landen meerdere keren een visum aanvragen en paspoortcontroles ondergaan.",
+  "nl_nl-1937__row_000351.wav": "Deze plannen waren echter in één nacht achterhaald toen er 800.000 soldaten uit het rode leger van de Sovjet-Unie binnenvielen en de Letse en Oekraïense fronten vormden, nadat ze de oostelijke delen van Polen bezetten. Dit was in strijd met de vrede van Riga, het Sovjet-Polse niet-aanvalsverdrag en andere internationale vredesverdragen die zowel bilateraal en multilateraal waren.",
+  "pl_pl-1769__row_000040.wav": "Wielka piramida, zbudowana w III wieku przed naszą erą, jest jedną z wielu dużych piramid wzniesionych ku czci zmarłego Faraona.",
+  "pl_pl-1735__row_000378.wav": "Naukowcy z Uniwersytetu Prinston w Stanach Zjednoczonych i Uniwersytetu w Upsali w Szwecji ogłosili, że nowy gatunek powstał w ciągu zaledwie dwóch pokoleń, chociaż uważano, że ten proces trwa zdecydowanie dłużej na podstawie rozmnażania zięb darwina, darwinek czarnych, darwinek kaktusowych i darwinek grubodzioch.",
+  "pt_br-1797__row_000323.wav": "Todos participam da sociedade e usam sistemas de transporte, quase todos também reclamam desses sistemas de transporte.",
+  "pt_br-1829__row_000739.wav": "Viajantes que visitam países com impostos altos às vezes podem economizar uma quantia considerável de dinheiro, especialmente em produtos como as bebidas alcoólicas. Viajantes que visitam países com impostos altos às vezes podem economizar uma quantia considerável de dinheiro, especialmente em produtos como bebidas alcoólicas e tabaco."
+ }
+}
