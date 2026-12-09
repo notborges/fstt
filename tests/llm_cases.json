@@ -1,0 +1,29 @@
+{
+ "source": "float32 forward pass of the bf16 S1-mini weights (greedy), default control line",
+ "cases": [
+  {
+   "input": "so um i need to like send the the report by uh friday no wait make that thursday",
+   "output": "So I need to send the report by Thursday."
+  },
+  {
+   "input": "hmm im gonna be late theres a cute dog outside i cant just walk past him",
+   "output": "Hmm, I'm going to be late. There's a cute dog outside. I can't just walk past him."
+  },
+  {
+   "input": "so for the trip we need to pack sunscreen and then also a first aid kit and um chargers for everything",
+   "output": "So for the trip, we need to pack sunscreen and then also a first aid kit and chargers for everything."
+  },
+  {
+   "input": "congress began funding the obscenity initiative in fiscal two thousand five and specified that the fbi must devote ten agents to adult pornography",
+   "output": "Congress began funding the obscenity initiative in fiscal 2005 and specified that the FBI must devote 10 agents to adult pornography."
+  },
+  {
+   "input": "appropriate use of blogs can empower students to become more analytical and critical through actively responding to internet materials students can define their positions in the context of others",
+   "output": "Appropriate use of blogs can empower students to become more analytical and critical through actively responding to internet materials. Students can define their positions in the context of others."
+  },
+  {
+   "input": "hey john um just wanted to check if we're still on for the meeting at three thirty tomorrow uh let me know thanks",
+   "output": "Hey John, just wanted to check if we're still on for the meeting at 3:30 tomorrow. Let me know. Thanks."
+  }
+ ]
+}

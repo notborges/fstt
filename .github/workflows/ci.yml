@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15   # Apple Silicon (M1): runs the NEON path; SME2 code is built but not run
+    steps:
+      - name: Check out
+        # actions/checkout cannot fetch from SHA-256 repositories yet
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64)
+          git init -q --object-format=sha256 .
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch -q --depth 1 "https://github.com/${{ github.repository }}" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: Build
+        run: make
+      - name: Kernel tests
+        run: make test-kernels
+      - name: Build without SME
+        run: make clean && make SME=0 && make test-kernels
+      - name: Swift Package
+        run: swift build -c release

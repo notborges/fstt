@@ -1,0 +1,11 @@
+# build outputs
+build/
+.build/
+*.o
+*.a
+# model files (download with `make model`)
+models/
+# benchmark results
+bench/results/
+.swiftpm/
+.DS_Store
