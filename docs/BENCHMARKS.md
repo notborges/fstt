@@ -23,6 +23,18 @@ make bench BENCH_ARGS="--quick --save"       # shorter, saved to bench/results/
 | first | first call in a fresh process (page faults on the mapped weights) |
 | peak | peak memory footprint of the process |
 
+## Thread count
+
+8 threads is the fastest setting on the M4 Pro, which is why the tables stop there. Beyond 8 the threads spend more
+time waiting on each other than they save, and past the 10 performance cores they land on efficiency cores, which
+every other thread then waits for. Median ms and CPU ms per run, Cohere Transcribe:
+
+| clip | 4 | 6 | 8 | 10 | 12 | 14 |
+|---|---:|---:|---:|---:|---:|---:|
+| en 5 s | 24 (98 cpu) | 22.5 (135) | **22.1** (177) | 24.1 (225) | 31.8 (333) | 37.9 (475) |
+| en 10 s | 43 (175) | 40 (239) | **37** (302) | 41 (350) | 47 (531) | 57 (742) |
+| en 25 s | 137 (526) | 91 (547) | **83** (665) | 93 (822) | 101 (1108) | 118 (1465) |
+
 ## NEON and SME2
 
 Median warm latency. "NEON" is `--no-sme`, which is also what M1-M3 chips run.

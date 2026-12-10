@@ -10,7 +10,7 @@ memory-mapped int8 models on the CPU alone:
 - [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3): 25 European languages, detected
   automatically
 
-- **Fast.** With Cohere Transcribe, a 10 s clip transcribes in about 38 ms on an M4 Pro (8 threads), about 107 ms
+- **Fast.** With Cohere Transcribe, a 10 s clip transcribes in about 38 ms on an M4 Pro (8 threads, its fastest setting), about 107 ms
   on one thread. On M4 and later the big matrix multiplications run on the SME2 matrix units; every Apple Silicon
   chip gets a tuned NEON path.
 - **Small.** The 444 MB model is used in place from a read-only file mapping, so it does not count as app memory.
