@@ -1,7 +1,7 @@
 # fstt
 
 Fast, small, on-device speech-to-text for Apple Silicon Macs, in plain C11 with no dependencies beyond macOS. It runs
-memory-mapped int8 models:
+memory-mapped int8 models on the CPU alone:
 
 - [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano): 14 languages, clean
   and verbatim transcripts
@@ -19,6 +19,9 @@ memory-mapped int8 models:
 - **Faithful.** Outputs match Cohere's reference transcripts on its 28 bundled test clips (23/28 exact, 0.2%
   character difference, all from int8 rounding). The float32 path matches all 56 exactly. For Parakeet, the
   float32 path matches the Hugging Face transformers reference exactly on every test clip.
+- **CPU only.** No Metal, GPU or Neural Engine: nothing to compile on first launch, a model loads in milliseconds,
+  the GPU stays free for the app, and the output is the same on every chip and thread count. SME2 and NEON are
+  instructions of the CPU cores themselves.
 - **Embeddable.** A C library (`libfstt.a`, one header), a Swift Package, and a command-line tool.
 - **Transcript cleanup (experimental).** Also runs S1-mini by Superwhisper, an open-weights transcript cleanup model
   (fillers, punctuation, capitals, numbers), in 27-52 ms per transcript on 8 threads, with output identical to plain
