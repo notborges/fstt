@@ -8,7 +8,7 @@
 #   make test         kernel tests, then the checks of every model already converted
 #   make test-cohere, make test-parakeet, make test-s1-mini
 #                     the checks of one model family
-#   make bench        latency, CPU and memory table (BENCH_ARGS="--quick --save")
+#   make bench        latency, CPU and memory table on the reference clips (BENCH_ARGS="--quick --save")
 #   make SME=0        build without SME2 code (run `make clean` first)
 
 CC      ?= cc
@@ -111,7 +111,7 @@ test-s1-mini: build/fstt-llm
 	@test -f $(S1_MINI) || { echo "$(S1_MINI) not found: run 'make s1-mini' first"; exit 1; }
 	FSTT_LLM_BIN=build/fstt-llm FSTT_LLM_MODEL=$(S1_MINI) python3 tests/llm_regress.py
 
-bench: build/fstt
+bench: build/fstt $(CLIPS)
 	python3 bench/bench.py $(BENCH_ARGS)
 
 clean:
