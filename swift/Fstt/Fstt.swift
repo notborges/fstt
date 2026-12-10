@@ -6,6 +6,7 @@ public final class Fstt {
     public enum Failure: Error {
         case load(String)
         case transcription
+        case vocabulary(String)
     }
 
     /// Timing of the last transcription, in milliseconds.
@@ -46,6 +47,20 @@ public final class Fstt {
         }
         guard n >= 0 else { throw Failure.transcription }
         return String(cString: out)
+    }
+
+    /// Names, terms and phrases to prefer when the audio is close to them, written as they should appear. Each one
+    /// is matched as a whole: it changes the text only where the complete phrase fits.
+    /// - Parameter boost: how strongly to prefer them; the default suits most lists. Raise it for a word the model
+    ///   keeps missing, lower it if a phrase shows up where it was not said.
+    public func setVocabulary(_ phrases: [String], boost: Float = Float(FSTT_DEFAULT_BOOST)) throws {
+        fstt_vocab_clear(handle)
+        for p in phrases { try addVocabulary(p, boost: boost) }
+    }
+
+    /// Adds one phrase to the vocabulary, with its own boost.
+    public func addVocabulary(_ phrase: String, boost: Float = Float(FSTT_DEFAULT_BOOST)) throws {
+        guard fstt_vocab_add(handle, phrase, boost) == 0 else { throw Failure.vocabulary(phrase) }
     }
 
     /// Starts a live dictation. Feed audio while it is recorded, call `preview()` while recording and `transcribe()`

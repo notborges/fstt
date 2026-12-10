@@ -122,6 +122,20 @@ In C: `fstt_stream_start`, `fstt_stream_feed`, `fstt_stream_preview`, `fstt_stre
 `fstt_stream_set_preview_threads`, `fstt_stream_free`. `build/fstt --live 1000 clip.wav` replays a file as a
 dictation.
 
+**Custom vocabulary.** List the names and terms of the domain, written as they should appear, and close calls go to
+them: on Cohere Transcribe "Neve" becomes "Niamh", "Superbase" becomes "Supabase", "Zotchital" becomes "Xochitl". A
+phrase only replaces what the model heard when the whole phrase fits, so speech that sounds nothing like it stays
+as it was. Each phrase can carry its own boost; the default suits most lists. Thousands of phrases cost no
+measurable time.
+
+```swift
+try stt.setVocabulary(["Siobhan", "Kubernetes", "Supabase"])
+try stt.addVocabulary("Xochitl", boost: 8)   // a name the model keeps missing
+```
+
+In C: `fstt_vocab_add(m, "Supabase", 0)` (0 for the default boost) and `fstt_vocab_clear(m)`. On the command line:
+`--vocab words.txt`, one phrase per line, optionally followed by a tab and its boost.
+
 **Latency after idle.** After about a second of idle, Apple Silicon needs about 40 ms of load to ramp up its clocks,
 so the first transcription runs about 15 ms slower. When one is about to start, for example when a dictation key
 is pressed, call `fstt_warm(m, 40)`.
@@ -169,7 +183,7 @@ weights (Cohere: 1.8 GB; exact reference numerics, about 4x slower).
 ```
 src/include/     public C API: fstt.h (speech), fstt_llm.h (cleanup)
 src/core/        file format, W8A8 GEMM driver, NEON and SME2 kernels, worker pool, row operations
-src/stt/         speech models: loading, mel front end, subsampling, conv module, detokenizer
+src/stt/         speech models: loading, mel front end, subsampling, conv module, long audio, streams, vocabulary
 src/stt/cohere/    Cohere Transcribe encoder and decoder
 src/stt/parakeet/  Parakeet TDT encoder and transducer decoder
 src/llm/         S1-mini: loading, BPE tokenizer, attention, forward pass, drafter, generation
@@ -177,7 +191,7 @@ cli/             fstt and fstt-llm command-line tools
 tools/convert/   converter from Hugging Face safetensors and NeMo .nemo files to .fstt
 swift/           Swift wrapper (Swift Package product Fstt)
 examples/        minimal C and Swift programs
-tests/           kernel tests, transcript and cleanup regression
+tests/           kernel tests; transcript, long audio, vocabulary and cleanup regression
 bench/           latency, CPU and memory benchmarks
 docs/            architecture, file format, benchmarks, cleanup model
 ```

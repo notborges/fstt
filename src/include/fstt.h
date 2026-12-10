@@ -48,6 +48,17 @@ int fstt_set_sme(fstt *m, int on);
  * no memory. */
 int fstt_transcribe(fstt *m, const float *pcm, int n_samples, const char *lang, int clean, char *out, size_t cap);
 
+/* Custom vocabulary: names, terms and phrases to prefer when the audio is close to them, written as they should
+ * appear ("Kubernetes", "Siobhan", "pg_dump"). While decoding, every token that starts or continues a listed phrase
+ * gets boost added to its score, and a phrase started only because of its boost is kept only if it completes, so the
+ * text changes by whole phrases. The default suits most lists; raise it for a word the model keeps missing, lower it
+ * if a phrase shows up where it was not said. A lowercase or capitalized first letter also matches the other case.
+ * Applies to every following transcription on the handle. Returns -1 for an empty phrase, one over 255 bytes, or no
+ * memory. */
+#define FSTT_DEFAULT_BOOST 5.0f
+int fstt_vocab_add(fstt *m, const char *phrase, float boost); /* boost <= 0: FSTT_DEFAULT_BOOST */
+void fstt_vocab_clear(fstt *m);
+
 /* Live dictation: feed audio while it is recorded and transcribe whenever text is wanted, for a preview while the
  * user speaks and once more at the end. Every result is exactly what fstt_transcribe returns for all the audio fed
  * so far. Long dictations are cut where fstt_transcribe would cut them, and each finished piece is transcribed for

@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "boost.h"
 #include "ops.h"
 #include "stt.h"
 
@@ -67,6 +68,7 @@ void fstt_free(fstt *m) {
     if (!m) return;
     if (m->co) cohere_free(m);
     if (m->pk) parakeet_free(m);
+    boost_free(m);
     pool_free(m->pool);
     gemm_ctx_free(&m->g);
     free(m->vocab);

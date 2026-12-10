@@ -90,6 +90,27 @@ call would cut. So a stream cuts at the same places as `fstt_transcribe` and giv
 each piece during the dictation. Callers with their own pause detection pass pieces of 35 s or less, which are never
 cut.
 
+## Custom vocabulary
+
+Neither model takes a vocabulary as input (Cohere Transcribe's prompt has no slot for free text), so phrases are
+applied while decoding, with the same code for both decoders. A phrase is stored with a space in front, as it appears
+after another word, and matched byte by byte against token texts, the SentencePiece word marker reading as that
+space. So it is found whichever tokens the model spells it with, from whole words to single letters. When the
+vocabulary changes, the tokens that appear at each byte offset of each phrase are looked up once in the token texts
+sorted, about 4 ms for 1,300 phrases.
+
+At each step, every token that starts a phrase or continues one matched so far gets the phrase's boost added to its
+logit; up to 32 partial matches are followed at once. Boosting one token at a time is not enough on its own: " I"
+starts "Iasmin", so with a boost large enough to matter "invoice" turns into "Invoice". So a token that wins only
+because of its boost starts a speculation. The decoder saves its state and goes on; once a phrase completes, the
+speculation is kept, and when the matches run out first, or the transcript ends, the decoder restores the state and
+takes the token the model wanted. Restoring is cheap: Cohere's decoder resets its position, since later steps
+overwrite the self-attention cache from there, and Parakeet's restores the frame and its LSTM state. In draft decoding,
+draft tokens are accepted under the same rule, row by row, so a stream gives the same text as one call.
+
+The default boost, 5, was chosen on spoken sentences full of rare names: higher values find a few more names but
+start changing unrelated clips, and at 8 one clip falls into a loop. See [BENCHMARKS.md](BENCHMARKS.md#custom-vocabulary).
+
 ## Numerics
 
 - **W8A8.** Weights are symmetric int8 with one float scale per output row. At run time each activation row is

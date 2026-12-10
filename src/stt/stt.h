@@ -25,6 +25,7 @@ typedef struct {
 
 struct cohere;
 struct parakeet;
+struct boost;
 
 struct fstt {
     model_file f;
@@ -37,6 +38,9 @@ struct fstt {
     int max_piece;  /* longest vocabulary entry, in bytes */
     struct cohere *co; /* exactly one model is set */
     struct parakeet *pk;
+    struct boost *boost; /* custom vocabulary, see boost.h */
+    int boost_n;         /* phrases in it */
+    int vocab_gen;       /* bumped on every change */
 
     pool *pool;
     int threads;  /* set by fstt_set_threads */

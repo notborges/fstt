@@ -78,6 +78,9 @@ static void usage(const char *argv0) {
             "  --clean       drop fillers, false starts and repetitions (the default)\n"
             "  --verbatim    transcribe exactly what was said\n"
             "                (--lang, --clean and --verbatim apply to Cohere Transcribe; Parakeet detects the language)\n"
+            "  --vocab FILE  custom vocabulary: one phrase per line as it should be written, optionally followed by a\n"
+            "                tab and its boost\n"
+            "  --boost X     boost for phrases without their own (default: %.1f)\n"
             "  -t N          threads (default: performance cores, at most 8)\n"
             "  --no-sme      do not use the SME2 matrix units of M4 and later chips\n"
             "  --live MS     replay each file as a dictation: feed MS of audio at a time and print a preview after\n"
@@ -87,7 +90,26 @@ static void usage(const char *argv0) {
             "  --idle MS     with --bench: sleep MS before each run, as between dictations\n"
             "  --warm MS     with --bench: ramp up the CPU clocks for MS before each run\n"
             "Input: 16 kHz mono or stereo WAV, PCM16 or float32, any length. Text goes to stdout, timings to stderr.\n",
-            FSTT_VERSION, argv0);
+            FSTT_VERSION, argv0, FSTT_DEFAULT_BOOST);
+}
+
+/* Lines of "phrase" or "phrase<TAB>boost". */
+static int load_vocab(fstt *m, const char *path, float boost) {
+    FILE *f = fopen(path, "r");
+    if (!f) { fprintf(stderr, "fstt: cannot open %s\n", path); return -1; }
+    char line[1024];
+    int n = 0;
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *tab = strchr(line, '\t');
+        float b = boost;
+        if (tab) { *tab = 0; b = (float)atof(tab + 1); }
+        if (!line[strspn(line, " ")]) continue;
+        if (fstt_vocab_add(m, line, b)) { fprintf(stderr, "fstt: bad vocabulary entry: %s\n", line); fclose(f); return -1; }
+        n++;
+    }
+    fclose(f);
+    return n;
 }
 
 static int default_threads(void) {
@@ -123,7 +145,8 @@ static void live(fstt *m, const char *name, const float *pcm, int n, const char 
 }
 
 int main(int argc, char **argv) {
-    const char *model = NULL, *lang = NULL;
+    const char *model = NULL, *lang = NULL, *vocab = NULL;
+    float boost = 0;
     int clean = 1, threads = default_threads(), bench = 0, first = 0, idle_ms = 0, sme = 1, live_ms = 0, preview_threads = 0;
     double warm_ms = 0;
     for (int i = 1; i < argc; i++) {
@@ -132,6 +155,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--clean")) clean = 1;
         else if (!strcmp(argv[i], "--verbatim")) clean = 0;
         else if (!strcmp(argv[i], "--no-sme")) sme = 0;
+        else if (!strcmp(argv[i], "--vocab") && i + 1 < argc) vocab = argv[++i];
+        else if (!strcmp(argv[i], "--boost") && i + 1 < argc) boost = (float)atof(argv[++i]);
         else if (!strcmp(argv[i], "-t") && i + 1 < argc) threads = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--live") && i + 1 < argc) live_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--preview-threads") && i + 1 < argc) preview_threads = atoi(argv[++i]);
@@ -154,6 +179,7 @@ int main(int argc, char **argv) {
     double l1 = now_ms();
     fstt_set_threads(m, threads);
     fstt_set_sme(m, sme);
+    if (vocab && load_vocab(m, vocab, boost) < 0) return 1;
     fprintf(stderr, "[fstt] %s, load %.1f ms, threads %d\n", fstt_info(m), l1 - l0, threads);
     for (int i = first; i < argc; i++) {
         int n = 0;

@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "boost.h"
 #include "stt.h"
 
 int arena_reserve(fstt *m, size_t n_floats, carver *cv) {
@@ -64,6 +65,7 @@ void piece_free(piece *p) {
 
 int piece_run(fstt *m, piece *p, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft) {
     memset(&m->stats, 0, sizeof m->stats);
+    if (boost_prepare(m)) return -1;
     const int ng = m->co ? cohere_transcribe(m, pcm, n, lang, clean, draft, n_draft, p->ids)
                          : parakeet_transcribe(m, pcm, n, p->ids);
     if (ng < 0) return -1;

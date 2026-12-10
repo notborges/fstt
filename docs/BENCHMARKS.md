@@ -102,6 +102,24 @@ pass on 8 threads. CPU is the whole process, in seconds.
 
 Half the threads, the default, saves about a third of the CPU.
 
+## Custom vocabulary
+
+Seven sentences full of rare names (five English, two Portuguese) spoken with the macOS voices Samantha, Daniel
+and Luciana, transcribed without and with a vocabulary of their 23 names. "Unrelated clips changed" counts the 28
+reference clips, in the languages each model supports, whose text changes with that vocabulary. Parakeet 110M is
+English only, so it gets the five English sentences.
+
+| model | without | boost 3 | boost 5 (default) | boost 8 | unrelated clips changed at 5 / 8 |
+|---|---:|---:|---:|---:|---:|
+| Cohere Transcribe | 10/23 | 13/23 | 14/23 | 16/23 | 0/28 / 4/28 |
+| Parakeet 110M | 2/16 | 2/16 | 2/16 | 4/16 | 0/2 / 1/2 |
+| Parakeet v3 | 7/23 | 11/23 | 12/23 | 16/23 | 0/18 / 0/18 |
+
+Without the speculation rule (every boosted token kept), boost 3 changes 6/28 unrelated Cohere clips and 3/18 on
+Parakeet v3. The names still missed mostly sound unlike their spelling to these voices ("Aoife" read as "EFA").
+With all 1,308 names of `/usr/share/dict/propernames` added, 1 of the 28 clips changes, a name the model already
+spelled phonetically, and decoding time does not change measurably.
+
 ## Parakeet
 
 Same machine and method, `bench/bench.py models/parakeet-110m.q8.fstt --threads 1,8 --quick` (and the same for

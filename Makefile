@@ -101,6 +101,7 @@ test-cohere: build/fstt $(CLIPS)
 	python3 tests/regress.py $(COHERE) 1
 	python3 tests/regress.py $(COHERE) 8
 	python3 tests/long_audio.py $(COHERE)
+	python3 tests/vocab.py $(COHERE)
 
 test-parakeet: build/fstt $(CLIPS)
 	@test -f $(PK_110M) -o -f $(PK_V3) || { echo "no Parakeet model: run 'make parakeet-110m' or 'make parakeet-v3'"; exit 1; }
@@ -108,6 +109,7 @@ test-parakeet: build/fstt $(CLIPS)
 		if [ -f models/$$m.q8.fstt ]; then \
 			for t in 1 8; do python3 tests/parakeet_regress.py models/$$m.q8.fstt $$m $$t || exit 1; done; \
 			python3 tests/long_audio.py models/$$m.q8.fstt || exit 1; \
+			python3 tests/vocab.py models/$$m.q8.fstt || exit 1; \
 		fi; \
 	done
 

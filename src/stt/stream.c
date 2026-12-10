@@ -18,6 +18,7 @@ struct fstt_stream {
     piece p;
     int *draft, n_draft;
     int fresh;           /* p.text is the text of all of pcm[0, n) */
+    int vocab_gen;       /* of the handle when p.text was made */
     int preview_threads; /* 0: half of the handle's threads */
 };
 
@@ -63,7 +64,7 @@ static int run(fstt_stream *s, int n) {
 
 static int transcribe(fstt_stream *s, char *out, size_t cap) {
     if (cap) out[0] = 0;
-    if (s->fresh) {
+    if (s->fresh && s->vocab_gen == s->m->vocab_gen) {
         memset(&s->m->stats, 0, sizeof s->m->stats);
         const size_t len = text_join(out, cap, 0, s->done);
         return (int)text_join(out, cap, len, s->p.text);
@@ -85,6 +86,7 @@ static int transcribe(fstt_stream *s, char *out, size_t cap) {
     }
     if (run(s, s->n)) return -1;
     s->fresh = 1;
+    s->vocab_gen = s->m->vocab_gen;
     s->m->stats = s->p.sum;
     const size_t len = text_join(out, cap, 0, s->done);
     return (int)text_join(out, cap, len, s->p.text);

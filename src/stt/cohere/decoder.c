@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "boost.h"
 #include "cohere.h"
 #include "ops.h"
 #include "simd.h"
@@ -153,8 +154,9 @@ static void step(fstt *m, decoder *ds, const int *toks, int M, int pos0) {
     }
 }
 
-/* Greedy next tokens after hidden rows [r0, r0 + n) of ds->x. Uses the tied embedding as the output projection. */
-static void next_tokens(fstt *m, decoder *ds, int r0, int n, int *out) {
+/* Greedy next tokens after hidden rows [r0, r0 + n) of ds->x into plain, and with the vocabulary boosts of states
+ * bs[0, n) into out (bs NULL: no vocabulary, out = plain). Uses the tied embedding as the output projection. */
+static void next_tokens(fstt *m, decoder *ds, int r0, int n, const boost_state *bs, int *plain, int *out) {
     const fstt_cfg_t *c = &m->co->c;
     for (int r = 0; r < n; r++) rmsnorm(ds->x + (long)(r0 + r) * c->d_dec, c->d_dec, m->co->d_fln, c->eps_dec, ds->h + (long)r * c->d_dec);
     gemm_run(&m->g, &m->co->emb, ds->h, n, NULL, ds->logits, 0);
@@ -164,7 +166,8 @@ static void next_tokens(fstt *m, decoder *ds, int r0, int n, int *out) {
         int bi = 0;
         for (int i = 1; i < c->V; i++)
             if (lg[i] > best) { best = lg[i]; bi = i; }
-        out[r] = bi;
+        plain[r] = bi;
+        out[r] = bs ? boost_pick(m, &bs[r], lg, bi) : bi;
     }
 }
 
@@ -186,30 +189,67 @@ static int realign(const int *draft, int nd, const int *seq, int n, int at) {
     return best;
 }
 
+/* Where a speculative phrase started (see boost.h): the tokens emitted, draft position, position of the next token,
+ * the token the model wanted there and the matches before it. */
+typedef struct {
+    int on, n, at, pos, tok;
+    boost_state s;
+} spec;
+
 int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], const int *draft, int n_draft, int *seq) {
     const fstt_cfg_t *c = &m->co->c;
-    int toks[ROWS], pred[ROWS], tok, n = 0, at = 0, pos = NPROMPT;
+    const int boost = boost_on(m);
+    int toks[ROWS], pred[ROWS], plain[ROWS], tok, n = 0, at = 0, pos = NPROMPT;
+    boost_state cur = {0}, bs[ROWS]; /* cur: matches after seq; bs[r]: after toks[0, r] */
+    spec sp = {0};
     step(m, ds, prompt, NPROMPT, 0);
-    next_tokens(m, ds, NPROMPT - 1, 1, &tok);
-    while (tok != c->eos && pos < c->max_len) {
+    bs[0] = cur;
+    next_tokens(m, ds, NPROMPT - 1, 1, boost ? bs : NULL, plain, &tok);
+    if (tok != plain[0]) sp = (spec){1, n, at, pos, plain[0], cur};
+    for (;;) {
+        if (tok == c->eos || pos >= c->max_len) {
+            if (!sp.on) break;
+            n = sp.n, at = sp.at, pos = sp.pos, tok = sp.tok, cur = sp.s, sp.on = 0;
+            continue;
+        }
         seq[n++] = tok;
         if (runaway(seq, n)) return n - (RUNAWAY - 1);
+        if (boost && boost_next(m, &cur, tok)) sp.on = 0;
+        if (sp.on && !cur.n) {
+            n = sp.n, at = sp.at, pos = sp.pos, tok = sp.tok, cur = sp.s, sp.on = 0;
+            continue;
+        }
         at = n_draft ? realign(draft, n_draft, seq, n, at) : -1;
         int k = at < 0 ? 0 : n_draft - at < GUESS ? n_draft - at : GUESS;
         if (k > c->max_len - pos - 1) k = c->max_len - pos - 1;
         toks[0] = tok;
         if (k > 0) memcpy(toks + 1, draft + at, sizeof(int) * k);
+        bs[0] = cur;
+        for (int r = 1; boost && r <= k; r++) {
+            bs[r] = bs[r - 1];
+            boost_next(m, &bs[r], toks[r]);
+        }
         step(m, ds, toks, k + 1, pos);
-        next_tokens(m, ds, 0, k + 1, pred);
-        int j = 0;
-        while (j < k && pred[j] == toks[j + 1]) {
+        next_tokens(m, ds, 0, k + 1, boost ? bs : NULL, plain, pred);
+        int j = 0, back = 0;
+        while (j < k && pred[j] == toks[j + 1] && (sp.on || plain[j] == pred[j])) {
             seq[n++] = toks[j + 1];
             if (runaway(seq, n)) return n - (RUNAWAY - 1);
+            if (boost && boost_next(m, &cur, toks[j + 1])) sp.on = 0;
+            if (sp.on && !cur.n) {
+                back = 1;
+                break;
+            }
             at = realign(draft, n_draft, seq, n, at);
             j++;
         }
+        if (back) {
+            n = sp.n, at = sp.at, pos = sp.pos, tok = sp.tok, cur = sp.s, sp.on = 0;
+            continue;
+        }
         tok = pred[j];
         pos += j + 1;
+        if (!sp.on && tok != plain[j]) sp = (spec){1, n, at, pos, plain[j], cur};
     }
     return n;
 }
