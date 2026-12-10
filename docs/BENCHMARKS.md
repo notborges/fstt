@@ -63,24 +63,41 @@ memory only. The model's 444 MB stay in the file cache, not in the app's memory.
 |---|---:|---:|
 | 10 s | 1 | 12.9 MiB |
 | 10 s | 8 | 13.9 MiB |
-| 25 s | 1 | 21.4 MiB |
-| 25 s | 8 | 22.8 MiB |
+| 25 s | 1 | 20.9 MiB |
+| 25 s | 8 | 24.1 MiB |
+
+Live dictation, `build/fstt -t 8 --live 500`: a preview every half second, as a dictation app runs them. The
+working buffers grow with the audio, so they are mapped and unmapped directly; through malloc, every old size stayed
+resident in the allocator's cache.
+
+| model | 25 s clip | 80 s of speech |
+|---|---:|---:|
+| Cohere Transcribe | 39 MiB | 48 MiB |
+| Parakeet 110M | 21 MiB | 32 MiB |
+| Parakeet v3 | 40 MiB | 48 MiB |
+
+Before that change, Cohere Transcribe reached 589 MiB on the 25 s clip and 937 MiB on 80 s.
 
 ## Full matrix (SME2 on)
 
 | clip | thr | best | median | p90 | after 1 s idle | cpu/run | enc | dec | first | peak MiB |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| en 2 s | 1 | 26.1 | 26.8 | 27.4 | 33.9 | 27 | 14.3 | 8.3 | 50.0 | 16 |
-| en 2 s | 8 | 13.0 | 13.5 | 14.5 | 22.4 | 104 | 8.0 | 3.9 | 25.1 | 16 |
-| en 5 s | 1 | 53.0 | 54.3 | 56.3 | 61.3 | 54 | 30.1 | 14.6 | 79.0 | 20 |
-| en 5 s | 8 | 22.3 | 24.1 | 27.4 | 35.4 | 186 | 13.1 | 6.9 | 38.6 | 21 |
-| pt 10 s | 1 | 106.1 | 107.2 | 108.2 | 114.1 | 107 | 56.8 | 32.4 | 133.5 | 22 |
-| pt 10 s | 8 | 37.2 | 39.6 | 41.2 | 54.6 | 303 | 19.2 | 14.4 | 56.2 | 24 |
-| en 25 s | 1 | 262.8 | 264.2 | 266.5 | 275.0 | 264 | 153.3 | 66.8 | 297.3 | 37 |
-| en 25 s | 8 | 83.1 | 83.9 | 93.2 | 106.5 | 683 | 45.2 | 28.7 | 99.4 | 39 |
+| en 2 s | 1 | 25.4 | 25.8 | 26.6 | 42.7 | 26 | 14.2 | 8.1 | 50.6 | 11 |
+| en 2 s | 8 | 12.7 | 13.3 | 13.7 | 23.2 | 107 | 8.2 | 3.6 | 23.8 | 11 |
+| en 5 s | 1 | 50.8 | 51.3 | 52.1 | 76.0 | 51 | 29.1 | 13.9 | 80.0 | 12 |
+| en 5 s | 8 | 21.4 | 21.8 | 23.6 | 34.3 | 172 | 12.5 | 6.5 | 36.4 | 12 |
+| en 10 s | 1 | 102.5 | 103.5 | 104.1 | 127.4 | 103 | 54.3 | 32.3 | 128.1 | 13 |
+| en 10 s | 8 | 36.0 | 36.1 | 37.1 | 57.7 | 291 | 18.4 | 13.7 | 52.4 | 14 |
+| pt 10 s | 1 | 102.6 | 103.0 | 104.0 | 130.0 | 103 | 54.4 | 32.1 | 130.9 | 13 |
+| pt 10 s | 8 | 36.0 | 36.1 | 37.3 | 49.8 | 290 | 18.4 | 13.7 | 51.5 | 14 |
+| en 25 s | 1 | 255.9 | 257.1 | 259.8 | 284.0 | 257 | 147.7 | 66.6 | 281.7 | 21 |
+| en 25 s | 8 | 81.4 | 81.9 | 84.7 | 105.7 | 654 | 44.4 | 27.2 | 96.3 | 23 |
+| pt 25 s | 1 | 267.4 | 268.8 | 271.2 | 294.8 | 269 | 138.7 | 88.3 | 305.6 | 21 |
+| pt 25 s | 8 | 87.7 | 88.2 | 89.4 | 110.4 | 702 | 42.0 | 36.1 | 103.0 | 23 |
 
-Times are in ms. Running 8 threads costs about 8x the CPU time of 1 thread for a 3x speedup, mostly from workers
-spinning between jobs. For battery-sensitive use, 2-4 threads is a good middle ground.
+Times are in ms. Running 8 threads costs 2.5-4x the CPU time of 1 thread for a 2-3x speedup, mostly from workers
+spinning between jobs, and short clips gain the least. For battery-sensitive use, 2-4 threads is a good middle
+ground.
 
 ## Live dictation
 
@@ -139,18 +156,18 @@ v3). Times in ms; "after 1 s idle" is the median when each run follows 1 s of id
 
 | model | clip | thr | best | median | after 1 s idle | cpu/run | enc | dec | peak MiB |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 110M | en 5 s | 1 | 18.4 | 18.6 | 37.0 | 19 | 12.8 | 1.6 | 9 |
-| 110M | en 5 s | 8 | 7.4 | 7.4 | 22.0 | 60 | 5.8 | 0.6 | 10 |
-| 110M | pt 10 s | 1 | 36.4 | 36.6 | 61.0 | 37 | 25.6 | 2.6 | 10 |
-| 110M | pt 10 s | 8 | 12.8 | 13.1 | 26.9 | 106 | 9.6 | 1.1 | 11 |
-| 110M | en 25 s | 1 | 101.8 | 102.4 | 126.1 | 103 | 74.7 | 5.6 | 13 |
-| 110M | en 25 s | 8 | 31.1 | 31.6 | 48.1 | 252 | 23.1 | 2.5 | 15 |
-| v3 | en 5 s | 1 | 57.2 | 58.2 | 82.7 | 58 | 47.1 | 4.1 | 14 |
-| v3 | en 5 s | 8 | 21.1 | 22.1 | 41.8 | 176 | 18.0 | 1.5 | 15 |
-| v3 | pt 10 s | 1 | 108.2 | 108.8 | 135.8 | 109 | 90.2 | 5.8 | 16 |
-| v3 | pt 10 s | 8 | 36.7 | 38.0 | 58.4 | 300 | 31.4 | 2.2 | 18 |
-| v3 | en 25 s | 1 | 299.0 | 301.8 | 327.2 | 303 | 253.6 | 14.3 | 22 |
-| v3 | en 25 s | 8 | 94.0 | 108.0 | 111.0 | 833 | 80.2 | 5.5 | 26 |
+| 110M | en 5 s | 1 | 18.5 | 18.7 | 35.4 | 19 | 12.8 | 1.6 | 9 |
+| 110M | en 5 s | 8 | 7.9 | 8.1 | 17.5 | 64 | 6.2 | 0.6 | 10 |
+| 110M | pt 10 s | 1 | 36.4 | 37.1 | 59.3 | 37 | 25.6 | 2.5 | 10 |
+| 110M | pt 10 s | 8 | 13.4 | 13.6 | 24.5 | 109 | 10.1 | 1.2 | 11 |
+| 110M | en 25 s | 1 | 100.5 | 100.8 | 128.7 | 101 | 73.6 | 5.8 | 13 |
+| 110M | en 25 s | 8 | 31.1 | 31.9 | 44.2 | 253 | 23.1 | 2.4 | 14 |
+| v3 | en 5 s | 1 | 57.0 | 57.4 | 80.9 | 57 | 46.8 | 4.1 | 14 |
+| v3 | en 5 s | 8 | 21.9 | 22.1 | 36.6 | 177 | 18.7 | 1.6 | 15 |
+| v3 | pt 10 s | 1 | 107.6 | 108.2 | 133.7 | 108 | 89.8 | 5.8 | 16 |
+| v3 | pt 10 s | 8 | 37.9 | 38.6 | 55.1 | 307 | 32.4 | 2.3 | 18 |
+| v3 | en 25 s | 1 | 298.6 | 300.6 | 324.7 | 300 | 253.6 | 14.4 | 22 |
+| v3 | en 25 s | 8 | 100.0 | 110.9 | 114.4 | 868 | 84.2 | 5.6 | 26 |
 
 NEON only (`--no-sme`, what M1-M3 chips run), median ms:
 

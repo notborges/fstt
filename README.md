@@ -14,7 +14,8 @@ memory-mapped int8 models on the CPU alone:
   on one thread. On M4 and later the big matrix multiplications run on the SME2 matrix units; every Apple Silicon
   chip gets a tuned NEON path.
 - **Small.** The 444 MB model is used in place from a read-only file mapping, so it does not count as app memory.
-  A 10 s transcription needs about 14 MB of working memory (25 s: about 22 MB).
+  A 10 s transcription needs about 14 MB of working memory (25 s: about 24 MB), and 80 s of live dictation with a
+  preview every half second stays under 50 MB.
   Idle handles use no CPU.
 - **Faithful.** Outputs match Cohere's reference transcripts on its 28 bundled test clips (23/28 exact, 0.2%
   character difference, all from int8 rounding). The float32 path matches all 56 exactly. For Parakeet, the
