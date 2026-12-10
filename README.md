@@ -20,8 +20,8 @@ memory-mapped int8 models on the CPU alone:
   character difference, all from int8 rounding). The float32 path matches all 56 exactly. For Parakeet, the
   float32 path matches the Hugging Face transformers reference exactly on every test clip.
 - **CPU only.** No Metal, GPU or Neural Engine: nothing to compile on first launch, a model loads in milliseconds,
-  the GPU stays free for the app, and the output is the same on every chip and thread count. SME2 and NEON are
-  instructions of the CPU cores themselves.
+  the GPU stays free for everything else on the Mac, and the output is the same on every chip and thread count.
+  SME2 and NEON are instructions of the CPU cores themselves.
 - **Embeddable.** A C library (`libfstt.a`, one header), a Swift Package, and a command-line tool.
 - **Transcript cleanup (experimental).** Also runs S1-mini by Superwhisper, an open-weights transcript cleanup model
   (fillers, punctuation, capitals, numbers), in 27-52 ms per transcript on 8 threads, with output identical to plain
