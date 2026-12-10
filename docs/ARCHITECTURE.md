@@ -80,6 +80,16 @@ encoder frames.
 - **No Python.** `fstt-convert` reads the `.nemo` file directly: a tar archive holding a PyTorch zip, whose pickle
   is interpreted by a small stack machine that understands only what `torch.save` writes for a state dict.
 
+## Long audio
+
+The models take at most 35 s per call. Longer audio is cut into pieces: the cut goes at the quietest 300 ms between
+20 and 33 s into the piece, measured as the energy of 10 ms frames. Each piece is transcribed on its own and the
+texts are joined with a space, or without one around Chinese and Japanese. A cut depends only on the audio up to
+33.15 s into the piece, and a stream decides it only once more than 35 s is waiting, which is also when a single
+call would cut. So a stream cuts at the same places as `fstt_transcribe` and gives the same text, while finishing
+each piece during the dictation. Callers with their own pause detection pass pieces of 35 s or less, which are never
+cut.
+
 ## Numerics
 
 - **W8A8.** Weights are symmetric int8 with one float scale per output row. At run time each activation row is

@@ -96,15 +96,19 @@ test: test-kernels
 	if [ -f $(S1_MINI) ]; then $(MAKE) --no-print-directory test-s1-mini || exit 1; ran=1; fi; \
 	[ $$ran = 1 ] || echo "no converted model in models/: only the kernel tests ran"
 
-test-cohere: build/fstt
+test-cohere: build/fstt $(CLIPS)
 	@test -f $(COHERE) || { echo "$(COHERE) not found: run 'make cohere-nano' first"; exit 1; }
 	python3 tests/regress.py $(COHERE) 1
 	python3 tests/regress.py $(COHERE) 8
+	python3 tests/long_audio.py $(COHERE)
 
 test-parakeet: build/fstt $(CLIPS)
 	@test -f $(PK_110M) -o -f $(PK_V3) || { echo "no Parakeet model: run 'make parakeet-110m' or 'make parakeet-v3'"; exit 1; }
 	@for m in parakeet-110m parakeet-v3; do \
-		if [ -f models/$$m.q8.fstt ]; then for t in 1 8; do python3 tests/parakeet_regress.py models/$$m.q8.fstt $$m $$t || exit 1; done; fi; \
+		if [ -f models/$$m.q8.fstt ]; then \
+			for t in 1 8; do python3 tests/parakeet_regress.py models/$$m.q8.fstt $$m $$t || exit 1; done; \
+			python3 tests/long_audio.py models/$$m.q8.fstt || exit 1; \
+		fi; \
 	done
 
 test-s1-mini: build/fstt-llm

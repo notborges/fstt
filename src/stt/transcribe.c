@@ -46,19 +46,57 @@ size_t detokenize(const fstt *m, const int *toks, int n, char *out, size_t cap) 
     return w;
 }
 
-int transcribe_ids(fstt *m, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft,
-                   int *ids) {
+int piece_init(fstt *m, piece *p) {
+    memset(p, 0, sizeof *p);
+    p->ids = malloc(sizeof(int) * (size_t)m->max_tokens);
+    p->text = malloc((size_t)m->max_tokens * (size_t)(m->max_piece + 1) + 1);
+    if (p->ids && p->text) return 0;
+    piece_free(p);
+    return -1;
+}
+
+void piece_free(piece *p) {
+    free(p->ids);
+    free(p->text);
+    p->ids = NULL;
+    p->text = NULL;
+}
+
+int piece_run(fstt *m, piece *p, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft) {
     memset(&m->stats, 0, sizeof m->stats);
-    if (!pcm || n < 0 || n > MAX_CLIP_SAMPLES) return -1;
-    return m->co ? cohere_transcribe(m, pcm, n, lang, clean, draft, n_draft, ids) : parakeet_transcribe(m, pcm, n, ids);
+    const int ng = m->co ? cohere_transcribe(m, pcm, n, lang, clean, draft, n_draft, p->ids)
+                         : parakeet_transcribe(m, pcm, n, p->ids);
+    if (ng < 0) return -1;
+    p->n_ids = ng;
+    detokenize(m, p->ids, ng, p->text, (size_t)m->max_tokens * (size_t)(m->max_piece + 1) + 1);
+    fstt_stats *t = &p->sum;
+    const fstt_stats *s = &m->stats;
+    t->mel_ms += s->mel_ms;
+    t->sub_ms += s->sub_ms;
+    t->enc_ms += s->enc_ms;
+    t->xkv_ms += s->xkv_ms;
+    t->dec_ms += s->dec_ms;
+    t->total_ms += s->total_ms;
+    t->n_frames += s->n_frames;
+    t->n_tokens += s->n_tokens;
+    if (s->arena_bytes > t->arena_bytes) t->arena_bytes = s->arena_bytes;
+    return 0;
 }
 
 int fstt_transcribe(fstt *m, const float *pcm, int n, const char *lang, int clean, char *out, size_t cap) {
     if (cap) out[0] = 0;
-    int *ids = malloc(sizeof(int) * (size_t)m->max_tokens);
-    if (!ids) return -1;
-    const int ng = transcribe_ids(m, pcm, n, lang, clean, NULL, 0, ids);
-    const int len = ng < 0 ? -1 : (int)detokenize(m, ids, ng, out, cap);
-    free(ids);
-    return len;
+    if (!pcm || n < 0) return -1;
+    piece p;
+    if (piece_init(m, &p)) return -1;
+    size_t len = 0;
+    int at = 0;
+    while (at < n) {
+        const int c = next_cut(pcm + at, n - at);
+        if (piece_run(m, &p, pcm + at, c, lang, clean, NULL, 0)) break;
+        len = text_join(out, cap, len, p.text);
+        at += c;
+    }
+    m->stats = p.sum;
+    piece_free(&p);
+    return at < n ? -1 : (int)len;
 }

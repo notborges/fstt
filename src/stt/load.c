@@ -39,6 +39,7 @@ void load_vocab(fstt *m, int V) {
             return;
         }
         m->vocab[i] = s;
+        if (z - s > m->max_piece) m->max_piece = (int)(z - s);
         s = z + 1;
     }
 }

@@ -22,7 +22,6 @@ extern "C" {
 
 #define FSTT_VERSION "0.1.0"
 #define FSTT_SAMPLE_RATE 16000 /* input is mono float PCM at 16 kHz */
-#define FSTT_MAX_SECONDS 35    /* longest clip per call; split longer audio at pauses */
 
 typedef struct fstt fstt;
 
@@ -39,19 +38,23 @@ void fstt_set_threads(fstt *m, int n);
  * way. Returns 1 if SME2 is in use. */
 int fstt_set_sme(fstt *m, int on);
 
-/* Transcribe pcm: n_samples of 16 kHz mono float audio in [-1, 1], at most FSTT_MAX_SECONDS long.
+/* Transcribe pcm: n_samples of 16 kHz mono float audio in [-1, 1], of any length. Audio longer than 35 s is cut at
+ * pauses into pieces of 20-35 s, transcribed one after another and joined. To split audio another way, pass pieces
+ * of at most 35 s: those are never cut.
  * lang:  ISO 639-1 code (en, pt, es, fr, de, it, nl, pl, el, ar, ja, ko, zh, vi), or NULL or "auto" to detect it.
  * clean: 1 drops fillers, false starts and repetitions; 0 keeps the speech verbatim.
  * Parakeet models ignore lang and clean.
- * Writes NUL-terminated UTF-8 to out, truncated to cap bytes. Returns the text length, or -1 for bad arguments, a
- * clip that is too long, or no memory. */
+ * Writes NUL-terminated UTF-8 to out, truncated to cap bytes. Returns the text length, or -1 for bad arguments or
+ * no memory. */
 int fstt_transcribe(fstt *m, const float *pcm, int n_samples, const char *lang, int clean, char *out, size_t cap);
 
 /* Live dictation: feed audio while it is recorded and transcribe whenever text is wanted, for a preview while the
  * user speaks and once more at the end. Every result is exactly what fstt_transcribe returns for all the audio fed
- * so far. Each result also serves as a draft for the next one, which makes the final Cohere Transcribe pass faster:
- * its decoder checks the draft instead of producing every token one at a time. Previews also keep the CPU clocks up
- * (see fstt_warm). A stream runs on its handle: no calls on that handle may overlap.
+ * so far. Long dictations are cut where fstt_transcribe would cut them, and each finished piece is transcribed for
+ * good by the next call, so at the end only the last piece (at most 35 s) is left. Each result also serves as a
+ * draft for the next one, which makes the final Cohere Transcribe pass faster: its decoder checks the draft instead
+ * of producing every token one at a time. Previews also keep the CPU clocks up (see fstt_warm). A stream runs on its
+ * handle: no calls on that handle may overlap.
  *
  *     fstt_stream *s = fstt_stream_start(m, "en", 1);
  *     while (recording) {
@@ -64,10 +67,11 @@ int fstt_transcribe(fstt *m, const float *pcm, int n_samples, const char *lang, 
 typedef struct fstt_stream fstt_stream;
 /* lang and clean as in fstt_transcribe. Returns NULL when out of memory. */
 fstt_stream *fstt_stream_start(fstt *m, const char *lang, int clean);
-/* Append n_samples of 16 kHz mono float audio. Returns -1 if the total would pass FSTT_MAX_SECONDS or memory runs
- * out; the audio fed before stays. */
+/* Append n_samples of 16 kHz mono float audio. Only copies; transcription happens in fstt_stream_transcribe.
+ * Returns -1 when out of memory; the audio fed before stays. */
 int fstt_stream_feed(fstt_stream *s, const float *pcm, int n_samples);
-/* Transcribe all the audio fed so far. Same output and return value as fstt_transcribe. */
+/* Transcribe all the audio fed so far. Same output and return value as fstt_transcribe. Timings in
+ * fstt_last_stats cover this call only. */
 int fstt_stream_transcribe(fstt_stream *s, char *out, size_t cap);
 void fstt_stream_free(fstt_stream *s);
 

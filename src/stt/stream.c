@@ -1,3 +1,6 @@
+/* A stream holds the audio not yet transcribed for good and the text of the pieces before it. Once more audio waits
+ * than one model call takes, a transcription cuts off a piece exactly where fstt_transcribe would, and keeps its text. */
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,9 +11,12 @@ struct fstt_stream {
     fstt *m;
     char lang[8];
     int clean;
-    float *pcm;
+    float *pcm; /* audio after the last cut */
     int n, cap;
-    int *ids, *draft, n_draft;
+    char *done; /* text before the last cut */
+    size_t done_len, done_cap;
+    piece p;
+    int *draft, n_draft;
 };
 
 fstt_stream *fstt_stream_start(fstt *m, const char *lang, int clean) {
@@ -19,9 +25,10 @@ fstt_stream *fstt_stream_start(fstt *m, const char *lang, int clean) {
     s->m = m;
     s->clean = clean;
     if (lang) snprintf(s->lang, sizeof s->lang, "%s", lang);
-    s->ids = malloc(sizeof(int) * (size_t)m->max_tokens);
     s->draft = malloc(sizeof(int) * (size_t)m->max_tokens);
-    if (!s->ids || !s->draft) {
+    s->done = calloc(1, 1);
+    s->done_cap = 1;
+    if (piece_init(m, &s->p) || !s->draft || !s->done) {
         fstt_stream_free(s);
         return NULL;
     }
@@ -29,11 +36,10 @@ fstt_stream *fstt_stream_start(fstt *m, const char *lang, int clean) {
 }
 
 int fstt_stream_feed(fstt_stream *s, const float *pcm, int n) {
-    if (n < 0 || n > MAX_CLIP_SAMPLES - s->n) return -1;
+    if (n < 0 || n > INT_MAX / 2 - s->n) return -1;
     if (s->n + n > s->cap) {
         int cap = s->cap ? s->cap : 10 * FSTT_SAMPLE_RATE;
         while (cap < s->n + n) cap *= 2;
-        if (cap > MAX_CLIP_SAMPLES) cap = MAX_CLIP_SAMPLES;
         float *p = realloc(s->pcm, sizeof(float) * (size_t)cap);
         if (!p) return -1;
         s->pcm = p;
@@ -44,21 +50,42 @@ int fstt_stream_feed(fstt_stream *s, const float *pcm, int n) {
     return 0;
 }
 
+/* Transcribe pcm[0, n) with the last result as the draft, then make this result the next draft. */
+static int run(fstt_stream *s, int n) {
+    if (piece_run(s->m, &s->p, s->pcm, n, s->lang[0] ? s->lang : NULL, s->clean, s->draft, s->n_draft)) return -1;
+    memcpy(s->draft, s->p.ids, sizeof(int) * (size_t)s->p.n_ids);
+    s->n_draft = s->p.n_ids;
+    return 0;
+}
+
 int fstt_stream_transcribe(fstt_stream *s, char *out, size_t cap) {
     if (cap) out[0] = 0;
-    static const float none = 0.f;
-    const int ng = transcribe_ids(s->m, s->pcm ? s->pcm : &none, s->n, s->lang[0] ? s->lang : NULL, s->clean, s->draft,
-                                  s->n_draft, s->ids);
-    if (ng < 0) return -1;
-    memcpy(s->draft, s->ids, sizeof(int) * (size_t)ng);
-    s->n_draft = ng;
-    return (int)detokenize(s->m, s->ids, ng, out, cap);
+    memset(&s->p.sum, 0, sizeof s->p.sum);
+    while (s->n > MAX_CLIP_SAMPLES) {
+        const int c = next_cut(s->pcm, s->n);
+        if (run(s, c)) return -1;
+        const size_t need = s->done_len + strlen(s->p.text) + 2;
+        if (need > s->done_cap) {
+            char *d = realloc(s->done, need * 2);
+            if (!d) return -1;
+            s->done = d;
+            s->done_cap = need * 2;
+        }
+        s->done_len = text_join(s->done, s->done_cap, s->done_len, s->p.text);
+        memmove(s->pcm, s->pcm + c, sizeof(float) * (size_t)(s->n - c));
+        s->n -= c;
+    }
+    if (run(s, s->n)) return -1;
+    s->m->stats = s->p.sum;
+    const size_t len = text_join(out, cap, 0, s->done);
+    return (int)text_join(out, cap, len, s->p.text);
 }
 
 void fstt_stream_free(fstt_stream *s) {
     if (!s) return;
+    piece_free(&s->p);
     free(s->pcm);
-    free(s->ids);
+    free(s->done);
     free(s->draft);
     free(s);
 }

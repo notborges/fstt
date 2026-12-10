@@ -85,8 +85,8 @@ static void usage(const char *argv0) {
             "  --bench N     transcribe each file N more times and print timing statistics\n"
             "  --idle MS     with --bench: sleep MS before each run, as between dictations\n"
             "  --warm MS     with --bench: ramp up the CPU clocks for MS before each run\n"
-            "Input: 16 kHz mono or stereo WAV, PCM16 or float32, up to %d s. Text goes to stdout, timings to stderr.\n",
-            FSTT_VERSION, argv0, FSTT_MAX_SECONDS);
+            "Input: 16 kHz mono or stereo WAV, PCM16 or float32, any length. Text goes to stdout, timings to stderr.\n",
+            FSTT_VERSION, argv0);
 }
 
 static int default_threads(void) {
@@ -152,18 +152,21 @@ int main(int argc, char **argv) {
     fstt_set_threads(m, threads);
     fstt_set_sme(m, sme);
     fprintf(stderr, "[fstt] %s, load %.1f ms, threads %d\n", fstt_info(m), l1 - l0, threads);
-    static char text[1 << 16];
     for (int i = first; i < argc; i++) {
         int n = 0;
         float *pcm = read_wav(argv[i], &n);
         if (!pcm) { fprintf(stderr, "fstt: cannot read %s\n", argv[i]); continue; }
+        const size_t cap = (size_t)n / 16000 * 64 + 4096; /* speech stays well under 64 bytes of text per second */
+        char *text = malloc(cap);
+        if (!text) { fprintf(stderr, "fstt: out of memory\n"); free(pcm); continue; }
         if (live_ms > 0) {
-            live(m, argv[i], pcm, n, lang, clean, live_ms, text, sizeof text);
+            live(m, argv[i], pcm, n, lang, clean, live_ms, text, cap);
+            free(text);
             free(pcm);
             continue;
         }
-        int r = fstt_transcribe(m, pcm, n, lang, clean, text, sizeof text);
-        if (r < 0) { fprintf(stderr, "fstt: transcription failed for %s\n", argv[i]); free(pcm); continue; }
+        int r = fstt_transcribe(m, pcm, n, lang, clean, text, cap);
+        if (r < 0) { fprintf(stderr, "fstt: transcription failed for %s\n", argv[i]); free(text); free(pcm); continue; }
         printf("%s\n", text);
         const fstt_stats *s = fstt_last_stats(m);
         fprintf(stderr, "[fstt] %s: %.2f s audio, %.1f ms (mel %.1f, sub %.1f, enc %.1f, xkv %.1f, dec %.1f / %d tok), "
@@ -176,7 +179,7 @@ int main(int argc, char **argv) {
                 if (idle_ms) usleep((useconds_t)idle_ms * 1000);
                 if (warm_ms) fstt_warm(m, warm_ms);
                 const double c0 = cpu_ms(), t0 = now_ms();
-                fstt_transcribe(m, pcm, n, lang, clean, text, sizeof text);
+                fstt_transcribe(m, pcm, n, lang, clean, text, cap);
                 ts[b] = now_ms() - t0;
                 cpu += cpu_ms() - c0;
                 const double st[5] = {s->mel_ms, s->sub_ms, s->enc_ms, s->xkv_ms, s->dec_ms};
@@ -194,6 +197,7 @@ int main(int argc, char **argv) {
                     s->n_tokens, s->arena_bytes / 1048576.0);
             free(ts);
         }
+        free(text);
         free(pcm);
     }
     fstt_free(m);

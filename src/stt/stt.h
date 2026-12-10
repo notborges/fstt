@@ -12,7 +12,7 @@
 #include "model_file.h"
 #include "pool.h"
 
-#define MAX_CLIP_SAMPLES (FSTT_MAX_SECONDS * FSTT_SAMPLE_RATE)
+#define MAX_CLIP_SAMPLES (35 * FSTT_SAMPLE_RATE) /* longest piece of audio one model call takes */
 #define SUB_STRIP 16 /* subsampling output frames per strip */
 
 /* conv 3x3 stride 2 (1 -> C), then twice depthwise 3x3 stride 2 + pointwise, each followed by SiLU or ReLU, then a
@@ -33,7 +33,8 @@ struct fstt {
     int V;
     const char **vocab;
     const uint16_t *tokmeta;
-    int max_tokens; /* longest transcript in tokens */
+    int max_tokens; /* longest transcript of one piece, in tokens */
+    int max_piece;  /* longest vocabulary entry, in bytes */
     struct cohere *co; /* exactly one model is set */
     struct parakeet *pk;
 
@@ -77,11 +78,25 @@ void subsample(fstt *m, const float *mel, int n_mel_frames, int T, float *x, car
  * depthwise convolution over time (kernel K, same padding, BatchNorm folded into w [K][d] and b) and SiLU into out. */
 void glu_dwconv(pool *p, const float *in, int T, int d, const float *w, const float *b, int K, float *mid, float *out);
 
-/* Transcribe into token ids (room for m->max_tokens). draft: an earlier transcript of the same audio, which can make
- * decoding faster but never changes the result (n_draft may be 0). Returns the token count, or -1 for bad arguments
- * or no memory. The model entry points below do the same after the arguments are checked. */
-int transcribe_ids(fstt *m, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft,
-                   int *ids);
+/* Long audio: the length of the next piece of pcm[0, n), all of it when it fits in one model call. */
+int next_cut(const float *pcm, int n);
+/* Append piece to the NUL-terminated text out[0, len), with a space between them except around scripts written
+ * without spaces. Truncates to cap; returns the new length. */
+size_t text_join(char *out, size_t cap, size_t len, const char *piece);
+
+/* One model call: the token ids and text of the last piece transcribed, and the stage times summed over pieces. */
+typedef struct {
+    int *ids, n_ids;
+    char *text;
+    fstt_stats sum;
+} piece;
+int piece_init(fstt *m, piece *p);
+void piece_free(piece *p);
+/* Transcribe pcm[0, n), n <= MAX_CLIP_SAMPLES. draft: an earlier transcript of the same audio, which can make
+ * decoding faster but never changes the result (n_draft may be 0). Returns -1 when out of memory. */
+int piece_run(fstt *m, piece *p, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft);
+
+/* Model entry points: transcribe one piece into ids (room for m->max_tokens) and return the token count, or -1. */
 
 int cohere_load(fstt *m);
 void cohere_free(fstt *m);

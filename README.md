@@ -24,7 +24,8 @@ memory-mapped int8 models:
   (fillers, punctuation, capitals, numbers), in 27-52 ms per transcript on 8 threads, with output identical to plain
   greedy decoding. See [docs/LLM.md](docs/LLM.md).
 
-Clips up to 35 s per call. Requires an Apple Silicon Mac (M1 or later) and macOS 14+.
+Audio of any length: anything over 35 s is cut at pauses and transcribed piece by piece. Requires an Apple
+Silicon Mac (M1 or later) and macOS 14+.
 
 ## Supported models
 
@@ -99,7 +100,10 @@ The model file is not bundled. Ship the `.fstt` file with your app or download i
 Apache-2.0; NVIDIA's Parakeet weights are CC-BY-4.0, which requires crediting NVIDIA.
 
 **Live dictation.** Feed audio while it is recorded and ask for text at any time: a preview while the user speaks,
-then the final text on release. The final text is exactly what `transcribe` returns. Each preview also serves as a
+then the final text on release. The final text is exactly what `transcribe` returns. Long dictations are cut at
+pauses while the user speaks and each finished piece is transcribed for good, so on release only the last piece is
+left: after 97 s of speech, Parakeet 110M needs 13 ms and Cohere Transcribe 27 ms (8 threads), against 128 ms and
+376 ms for the whole recording in one call. Each preview also serves as a
 draft for the next pass, which halves Cohere Transcribe's decoding time on release (25 s clip, 8 threads: 88 →
 68 ms), and running previews keeps the CPU clocks up.
 

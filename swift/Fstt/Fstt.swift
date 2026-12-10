@@ -5,7 +5,6 @@ import CFstt
 public final class Fstt {
     public enum Failure: Error {
         case load(String)
-        case clipTooLong(seconds: Double)
         case transcription
     }
 
@@ -16,7 +15,6 @@ public final class Fstt {
     }
 
     public static let sampleRate = Int(FSTT_SAMPLE_RATE)
-    public static let maxSeconds = Double(FSTT_MAX_SECONDS)
 
     fileprivate let handle: OpaquePointer
 
@@ -33,15 +31,16 @@ public final class Fstt {
 
     deinit { fstt_free(handle) }
 
-    /// Transcribes 16 kHz mono float samples in [-1, 1] (at most `maxSeconds`).
+    /// Room for the text of `samples` of audio: speech stays well under 64 bytes of UTF-8 per second.
+    fileprivate static func textCapacity(samples: Int) -> Int { samples / sampleRate * 64 + 4096 }
+
+    /// Transcribes 16 kHz mono float samples in [-1, 1], of any length. Audio longer than 35 s is cut at pauses.
     /// - Parameters:
     ///   - language: ISO 639-1 code such as "en" or "pt", or nil to let the model detect it.
     ///   - clean: true drops fillers, false starts and repetitions; false gives a verbatim transcript.
     ///   Parakeet models ignore both.
     public func transcribe(_ samples: [Float], language: String? = nil, clean: Bool = true) throws -> String {
-        let seconds = Double(samples.count) / Double(Self.sampleRate)
-        guard seconds <= Self.maxSeconds else { throw Failure.clipTooLong(seconds: seconds) }
-        var out = [CChar](repeating: 0, count: 16384)
+        var out = [CChar](repeating: 0, count: Self.textCapacity(samples: samples.count))
         let n = samples.withUnsafeBufferPointer { pcm in
             fstt_transcribe(handle, pcm.baseAddress, Int32(pcm.count), language, clean ? 1 : 0, &out, out.count)
         }
@@ -80,6 +79,7 @@ extension Fstt {
     public final class Stream {
         private let engine: Fstt
         private let stream: OpaquePointer
+        private var samplesFed = 0
 
         fileprivate init(engine: Fstt, language: String?, clean: Bool) throws {
             guard let s = fstt_stream_start(engine.handle, language, clean ? 1 : 0) else { throw Failure.transcription }
@@ -89,15 +89,16 @@ extension Fstt {
 
         deinit { fstt_stream_free(stream) }
 
-        /// Appends 16 kHz mono float samples in [-1, 1]. Throws when the total would pass `Fstt.maxSeconds`.
+        /// Appends 16 kHz mono float samples in [-1, 1]. Only copies them; `transcribe()` does the work.
         public func feed(_ samples: [Float]) throws {
             let r = samples.withUnsafeBufferPointer { fstt_stream_feed(stream, $0.baseAddress, Int32($0.count)) }
-            guard r == 0 else { throw Failure.clipTooLong(seconds: Fstt.maxSeconds) }
+            guard r == 0 else { throw Failure.transcription }
+            samplesFed += samples.count
         }
 
         /// Transcribes all the audio fed so far.
         public func transcribe() throws -> String {
-            var out = [CChar](repeating: 0, count: 16384)
+            var out = [CChar](repeating: 0, count: Fstt.textCapacity(samples: samplesFed))
             guard fstt_stream_transcribe(stream, &out, out.count) >= 0 else { throw Failure.transcription }
             return String(cString: out)
         }
