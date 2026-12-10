@@ -44,7 +44,8 @@ typedef struct {
 } decoder;
 /* Carve decoder state and project the cross-attention K/V of the encoder output x[T]. */
 void decoder_init(fstt *m, decoder *ds, const float *x, int T, carver *cv);
-/* Greedy decoding after the prompt. seq needs room for max_len tokens; returns the number generated. */
-int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], int *seq);
+/* Greedy decoding after the prompt. draft (n_draft tokens, may be empty) is an earlier transcript to check ahead; it
+ * changes the speed, never the output. seq needs room for max_len tokens; returns the number generated. */
+int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], const int *draft, int n_draft, int *seq);
 
 #endif

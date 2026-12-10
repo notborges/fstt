@@ -108,6 +108,7 @@ int cohere_load(fstt *m) {
     if (!co->enc || !co->dec) return mf_fail(f, "out of memory");
     load_weights(m);
     load_vocab(m, co->c.V);
+    m->max_tokens = co->c.max_len;
     build_rope_tables(m);
     return f->err[0] ? -1 : 0;
 }

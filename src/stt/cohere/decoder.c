@@ -1,5 +1,6 @@
 /* Transformer decoder: causal self-attention (GQA, QK-norm, RoPE), cross-attention (QK-norm), SwiGLU MLP.
- * Decoding is greedy. */
+ * Decoding is greedy. With a draft (an earlier transcript of the same audio), each pass also feeds the draft tokens
+ * expected next and keeps those the model would have produced itself, so the output is the same as without one. */
 #pragma clang fp contract(off)
 #include <arm_neon.h>
 #include <stdlib.h>
@@ -11,6 +12,8 @@
 
 #define XKV_ROWS 128 /* encoder frames per cross K/V projection chunk */
 #define RUNAWAY 24   /* stop after this many identical tokens in a row, keeping one */
+#define GUESS 16     /* draft tokens checked per pass */
+#define ROWS (GUESS + 1 > NPROMPT ? GUESS + 1 : NPROMPT)
 
 static int scr_len(const fstt_cfg_t *c, int T) { return T > c->max_len ? T : c->max_len; }
 
@@ -18,7 +21,7 @@ size_t decoder_floats(const fstt_cfg_t *c, int T, int nt) {
     const size_t dd = c->d_dec, cross = (size_t)c->L_dec * dd * T;
     const size_t self = (size_t)c->L_dec * c->H_kv_dec * c->max_len * c->dk_dec;
     const size_t xkv = (size_t)(T < XKV_ROWS ? T : XKV_ROWS) * 2 * dd;
-    const size_t rows = NPROMPT * (3 * dd + dd + 2 * c->H_kv_dec * c->dk_dec + 3 * (size_t)c->dff_dec + c->V);
+    const size_t rows = ROWS * (3 * dd + dd + 2 * c->H_kv_dec * c->dk_dec + 3 * (size_t)c->dff_dec + c->V);
     return 2 * cross + 2 * self + (self >= xkv ? 0 : xkv) + rows + (size_t)nt * scr_len(c, T) + 13 * 16;
 }
 
@@ -48,14 +51,14 @@ void decoder_init(fstt *m, decoder *ds, const float *x, int T, carver *cv) {
                 }
         }
     }
-    ds->x = carve(cv, (size_t)NPROMPT * dd);
-    ds->h = carve(cv, (size_t)NPROMPT * dd);
-    ds->att = carve(cv, (size_t)NPROMPT * dd);
-    ds->qkv = carve(cv, (size_t)NPROMPT * (dd + 2 * c->H_kv_dec * dk));
-    ds->g = carve(cv, (size_t)NPROMPT * 2 * c->dff_dec);
-    ds->mid = carve(cv, (size_t)NPROMPT * c->dff_dec);
+    ds->x = carve(cv, (size_t)ROWS * dd);
+    ds->h = carve(cv, (size_t)ROWS * dd);
+    ds->att = carve(cv, (size_t)ROWS * dd);
+    ds->qkv = carve(cv, (size_t)ROWS * (dd + 2 * c->H_kv_dec * dk));
+    ds->g = carve(cv, (size_t)ROWS * 2 * c->dff_dec);
+    ds->mid = carve(cv, (size_t)ROWS * c->dff_dec);
     ds->scr = carve(cv, (size_t)m->nthreads * scr_len(c, T));
-    ds->logits = carve(cv, (size_t)NPROMPT * c->V);
+    ds->logits = carve(cv, (size_t)ROWS * c->V);
 }
 
 /* Attention of one query over n keys; dk <= 128. */
@@ -82,18 +85,23 @@ static void attend(const float *q, const float *K, const float *V, int n, int dk
     for (int i = 0; i < dk / 4; i++) vst1q_f32(o + 4 * i, acc[i]);
 }
 
-/* q is one row of [H][dk]; head hd reads the K/V block of head hd / kv_groups, hstride floats apart. */
+/* One task per (row, head). Query row r ([H][dk], q_stride apart) attends to n + r * n_step keys; head hd reads the
+ * K/V block of head hd / kv_groups, hstride floats apart. */
 typedef struct {
     const float *q, *k, *v;
     float *o, *scr;
-    int n, dk, kv_groups, scr_stride;
+    int n, n_step, H, dk, kv_groups, q_stride, o_stride, scr_stride;
     long hstride;
 } attjob;
-static void attention_head(void *a, int hd, int th) {
+static void attention_task(void *a, int t, int th) {
     const attjob *j = a;
-    const int kh = hd / j->kv_groups;
-    attend(j->q + (long)hd * j->dk, j->k + kh * j->hstride, j->v + kh * j->hstride, j->n, j->dk,
-           j->scr + (long)th * j->scr_stride, j->o + (long)hd * j->dk);
+    const int r = t / j->H, hd = t % j->H, kh = hd / j->kv_groups;
+    attend(j->q + (long)r * j->q_stride + hd * j->dk, j->k + kh * j->hstride, j->v + kh * j->hstride,
+           j->n + r * j->n_step, j->dk, j->scr + (long)th * j->scr_stride, j->o + (long)r * j->o_stride + hd * j->dk);
+}
+static void attention(fstt *m, const attjob *j, int M) {
+    if (m->nthreads > 1 && (M > 1 || j->n >= 64)) pool_run(m->pool, M * j->H, attention_task, (void *)j);
+    else for (int t = 0; t < M * j->H; t++) attention_task((void *)j, t, 0);
 }
 
 /* Run M tokens at positions pos0 .. pos0 + M - 1; the final hidden rows are left in ds->x. */
@@ -124,23 +132,16 @@ static void step(fstt *m, decoder *ds, const int *toks, int M, int pos0) {
                 memcpy(sv + ((long)kh * L + pos) * dk, row + dd + kvd + kh * dk, sizeof(float) * dk);
             }
         }
-        for (int r = 0; r < M; r++) {
-            attjob j = {ds->qkv + (long)r * qkvw, sk, sv, ds->att + (long)r * dd, ds->scr, pos0 + r + 1, dk, H / Hkv,
-                        scr_stride, (long)L * dk};
-            for (int hd = 0; hd < H; hd++) attention_head(&j, hd, 0);
-        }
+        const attjob sj = {ds->qkv, sk, sv, ds->att, ds->scr, pos0 + 1, 1, H, dk, H / Hkv, qkvw, dd, scr_stride, (long)L * dk};
+        attention(m, &sj, M);
         gemm_run(&m->g, &l->s_o, ds->att, M, NULL, ds->x, 1);
 
         for (int r = 0; r < M; r++) rmsnorm(ds->x + (long)r * dd, dd, l->x_ln, c->eps_dec, ds->h + (long)r * dd);
         gemm_run(&m->g, &l->x_q, ds->h, M, NULL, ds->qkv, 0);
-        for (int r = 0; r < M; r++) {
-            float *q = ds->qkv + (long)r * dd;
-            for (int hd = 0; hd < H; hd++) rmsnorm(q + hd * dk, dk, l->x_qn, c->eps_dec, q + hd * dk);
-            attjob j = {q, ds->ck + (long)li * H * T * dk, ds->cv + (long)li * H * T * dk, ds->att + (long)r * dd,
-                        ds->scr, T, dk, 1, scr_stride, (long)T * dk};
-            if (T >= 64 && m->nthreads > 1) pool_run(m->pool, H, attention_head, &j);
-            else for (int hd = 0; hd < H; hd++) attention_head(&j, hd, 0);
-        }
+        for (int i = 0; i < M * H; i++) rmsnorm(ds->qkv + (long)i * dk, dk, l->x_qn, c->eps_dec, ds->qkv + (long)i * dk);
+        const attjob xj = {ds->qkv, ds->ck + (long)li * H * T * dk, ds->cv + (long)li * H * T * dk, ds->att, ds->scr, T, 0,
+                           H, dk, 1, dd, dd, scr_stride, (long)T * dk};
+        attention(m, &xj, M);
         gemm_run(&m->g, &l->x_o, ds->att, M, NULL, ds->x, 1);
 
         for (int r = 0; r < M; r++) rmsnorm(ds->x + (long)r * dd, dd, l->m_ln, c->eps_dec, ds->h + (long)r * dd);
@@ -152,17 +153,19 @@ static void step(fstt *m, decoder *ds, const int *toks, int M, int pos0) {
     }
 }
 
-/* Greedy next token after hidden row r of ds->x. Uses the tied embedding as the output projection. */
-static int next_token(fstt *m, decoder *ds, int r) {
+/* Greedy next tokens after hidden rows [r0, r0 + n) of ds->x. Uses the tied embedding as the output projection. */
+static void next_tokens(fstt *m, decoder *ds, int r0, int n, int *out) {
     const fstt_cfg_t *c = &m->co->c;
-    rmsnorm(ds->x + (long)r * c->d_dec, c->d_dec, m->co->d_fln, c->eps_dec, ds->h);
-    gemm_run(&m->g, &m->co->emb, ds->h, 1, NULL, ds->logits, 0);
-    const float *lg = ds->logits;
-    float best = lg[0];
-    int bi = 0;
-    for (int i = 1; i < c->V; i++)
-        if (lg[i] > best) { best = lg[i]; bi = i; }
-    return bi;
+    for (int r = 0; r < n; r++) rmsnorm(ds->x + (long)(r0 + r) * c->d_dec, c->d_dec, m->co->d_fln, c->eps_dec, ds->h + (long)r * c->d_dec);
+    gemm_run(&m->g, &m->co->emb, ds->h, n, NULL, ds->logits, 0);
+    for (int r = 0; r < n; r++) {
+        const float *lg = ds->logits + (long)r * c->V;
+        float best = lg[0];
+        int bi = 0;
+        for (int i = 1; i < c->V; i++)
+            if (lg[i] > best) { best = lg[i]; bi = i; }
+        out[r] = bi;
+    }
 }
 
 static int runaway(const int *seq, int n) {
@@ -172,15 +175,41 @@ static int runaway(const int *seq, int n) {
     return 1;
 }
 
-int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], int *seq) {
+/* Position in the draft right after the emitted tokens: the next draft token if it matches, else the occurrence of
+ * the last two emitted tokens nearest to the old position. -1 when the draft has lost track. */
+static int realign(const int *draft, int nd, const int *seq, int n, int at) {
+    if (at >= 0 && at < nd && draft[at] == seq[n - 1]) return at + 1;
+    int best = -1;
+    for (int i = 1; i <= nd; i++)
+        if (draft[i - 1] == seq[n - 1] && (n < 2 || (i >= 2 && draft[i - 2] == seq[n - 2])))
+            if (best < 0 || abs(i - at) < abs(best - at)) best = i;
+    return best;
+}
+
+int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], const int *draft, int n_draft, int *seq) {
     const fstt_cfg_t *c = &m->co->c;
+    int toks[ROWS], pred[ROWS], tok, n = 0, at = 0, pos = NPROMPT;
     step(m, ds, prompt, NPROMPT, 0);
-    int tok = next_token(m, ds, NPROMPT - 1), n = 0;
-    for (int pos = NPROMPT; tok != c->eos && pos < c->max_len; pos++) {
+    next_tokens(m, ds, NPROMPT - 1, 1, &tok);
+    while (tok != c->eos && pos < c->max_len) {
         seq[n++] = tok;
         if (runaway(seq, n)) return n - (RUNAWAY - 1);
-        step(m, ds, &tok, 1, pos);
-        tok = next_token(m, ds, 0);
+        at = n_draft ? realign(draft, n_draft, seq, n, at) : -1;
+        int k = at < 0 ? 0 : n_draft - at < GUESS ? n_draft - at : GUESS;
+        if (k > c->max_len - pos - 1) k = c->max_len - pos - 1;
+        toks[0] = tok;
+        if (k > 0) memcpy(toks + 1, draft + at, sizeof(int) * k);
+        step(m, ds, toks, k + 1, pos);
+        next_tokens(m, ds, 0, k + 1, pred);
+        int j = 0;
+        while (j < k && pred[j] == toks[j + 1]) {
+            seq[n++] = toks[j + 1];
+            if (runaway(seq, n)) return n - (RUNAWAY - 1);
+            at = realign(draft, n_draft, seq, n, at);
+            j++;
+        }
+        tok = pred[j];
+        pos += j + 1;
     }
     return n;
 }

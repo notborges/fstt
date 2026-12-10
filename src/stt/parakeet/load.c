@@ -100,6 +100,7 @@ int parakeet_load(fstt *m) {
     for (int i = 0; i < pk->c.L; i++) load_layer(m, i, &pk->enc[i]);
     load_decoder(m);
     load_vocab(m, pk->c.V);
+    m->max_tokens = pk->max_t * pk->c.max_symbols;
     return f->err[0] ? -1 : 0;
 }
 

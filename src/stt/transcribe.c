@@ -46,9 +46,19 @@ size_t detokenize(const fstt *m, const int *toks, int n, char *out, size_t cap) 
     return w;
 }
 
-int fstt_transcribe(fstt *m, const float *pcm, int n, const char *lang, int clean, char *out, size_t cap) {
+int transcribe_ids(fstt *m, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft,
+                   int *ids) {
     memset(&m->stats, 0, sizeof m->stats);
-    if (cap) out[0] = 0;
     if (!pcm || n < 0 || n > MAX_CLIP_SAMPLES) return -1;
-    return m->co ? cohere_transcribe(m, pcm, n, lang, clean, out, cap) : parakeet_transcribe(m, pcm, n, out, cap);
+    return m->co ? cohere_transcribe(m, pcm, n, lang, clean, draft, n_draft, ids) : parakeet_transcribe(m, pcm, n, ids);
+}
+
+int fstt_transcribe(fstt *m, const float *pcm, int n, const char *lang, int clean, char *out, size_t cap) {
+    if (cap) out[0] = 0;
+    int *ids = malloc(sizeof(int) * (size_t)m->max_tokens);
+    if (!ids) return -1;
+    const int ng = transcribe_ids(m, pcm, n, lang, clean, NULL, 0, ids);
+    const int len = ng < 0 ? -1 : (int)detokenize(m, ids, ng, out, cap);
+    free(ids);
+    return len;
 }

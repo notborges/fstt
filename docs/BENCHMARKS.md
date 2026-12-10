@@ -70,6 +70,21 @@ memory only. The model's 444 MB stay in the file cache, not in the app's memory.
 Times are in ms. Running 8 threads costs about 8x the CPU time of 1 thread for a 3x speedup, mostly from workers
 spinning between jobs. For battery-sensitive use, 2-4 threads is a good middle ground.
 
+## Live dictation
+
+`build/fstt --live 1000` feeds the clip a second at a time with a preview after each, then times the final pass.
+Warm median ms, Cohere Transcribe; "plain" is `fstt_transcribe` on the same clip.
+
+| clip | threads | plain | final pass with draft | decoder plain | decoder with draft |
+|---|---:|---:|---:|---:|---:|
+| pt 10 s | 1 | 106 | 92 | 32 | 18 |
+| pt 10 s | 8 | 38 | 33 | 15 | 10 |
+| en 25 s | 1 | 267 | 225 | 65-71 | 28 |
+| en 25 s | 8 | 87 | 68 | 29-31 | 12 |
+
+Over all 28 clips in both modes, the final texts equal the plain ones (112/112, at 1 and 8 threads), and the
+decoder takes 3x less time in total. Parakeet's decoder is already about 1-3 ms, so it gains nothing here.
+
 ## Parakeet
 
 Same machine and method, `bench/bench.py models/parakeet-110m.q8.fstt --threads 1,8 --quick` (and the same for

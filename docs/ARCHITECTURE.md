@@ -20,6 +20,17 @@ Cohere Transcribe 2 Nano is an encoder-decoder transformer with 456M parameters:
 - **Prompt.** The decoder is prompted with `<start> <ctx> <bos> <pnc> <clean|verbatim> <language>` and decodes
   greedily until end-of-text.
 
+### Decoding with a draft
+
+A live dictation transcribes the growing recording several times, and each transcript is mostly a prefix of the
+next. `fstt_stream_transcribe` passes the previous transcript to the decoder as a draft. After each emitted token,
+the decoder looks up where it is in the draft and runs the next 16 draft tokens through all four layers in one
+pass, as a batch of rows. The model's own greedy pick at each row decides how many to keep: the matching prefix
+is accepted, and the first mismatch becomes the next token. The rows are computed exactly as one-at-a-time steps
+would compute them, so the output is identical; only the number of passes changes. The decoder streams its 72 MB
+of weights once per pass instead of once per token, so a 65-token transcript takes 5 passes and decoding drops
+from about 31 to 12 ms (25 s clip, 8 threads).
+
 ### Where the time goes
 
 Encoder and decoder hit opposite hardware limits:

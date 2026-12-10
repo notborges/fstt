@@ -24,18 +24,15 @@ static float *arena(fstt *m, int Tm, int T, carver *cv) {
     return carve(cv, (size_t)T * c->d_enc);
 }
 
-int cohere_transcribe(fstt *m, const float *pcm, int n, const char *lang, int clean, char *out, size_t cap) {
+int cohere_transcribe(fstt *m, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft,
+                      int *ids) {
     const fstt_cfg_t *c = &m->co->c;
     const int Tm = mel_frames(n);
     if (Tm == 0) return 0;
     const int T = subsampled_frames(Tm);
     carver after_x;
     float *x = arena(m, Tm, T, &after_x);
-    int *seq = malloc(sizeof(int) * (size_t)c->max_len);
-    if (!x || !seq) {
-        free(seq);
-        return -1;
-    }
+    if (!x) return -1;
 
     const double t0 = now_ms();
     carver cv = after_x;
@@ -51,11 +48,9 @@ int cohere_transcribe(fstt *m, const float *pcm, int n, const char *lang, int cl
     decoder_init(m, &ds, x, T, &cv);
     const double t4 = now_ms();
     const int prompt[NPROMPT] = {c->start, c->ctx, c->bos, c->pnc, clean ? c->clean : c->verbatim, language_token(c, lang)};
-    const int ng = decoder_run(m, &ds, prompt, seq);
+    const int ng = decoder_run(m, &ds, prompt, draft, n_draft, ids);
     const double t5 = now_ms();
 
-    const int len = (int)detokenize(m, seq, ng, out, cap);
-    free(seq);
     m->stats.mel_ms = t1 - t0;
     m->stats.sub_ms = t2 - t1;
     m->stats.enc_ms = t3 - t2;
@@ -64,5 +59,5 @@ int cohere_transcribe(fstt *m, const float *pcm, int n, const char *lang, int cl
     m->stats.total_ms = t5 - t0;
     m->stats.n_frames = T;
     m->stats.n_tokens = ng;
-    return len;
+    return ng;
 }

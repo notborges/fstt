@@ -33,6 +33,7 @@ struct fstt {
     int V;
     const char **vocab;
     const uint16_t *tokmeta;
+    int max_tokens; /* longest transcript in tokens */
     struct cohere *co; /* exactly one model is set */
     struct parakeet *pk;
 
@@ -76,14 +77,21 @@ void subsample(fstt *m, const float *mel, int n_mel_frames, int T, float *x, car
  * depthwise convolution over time (kernel K, same padding, BatchNorm folded into w [K][d] and b) and SiLU into out. */
 void glu_dwconv(pool *p, const float *in, int T, int d, const float *w, const float *b, int K, float *mid, float *out);
 
+/* Transcribe into token ids (room for m->max_tokens). draft: an earlier transcript of the same audio, which can make
+ * decoding faster but never changes the result (n_draft may be 0). Returns the token count, or -1 for bad arguments
+ * or no memory. The model entry points below do the same after the arguments are checked. */
+int transcribe_ids(fstt *m, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft,
+                   int *ids);
+
 int cohere_load(fstt *m);
 void cohere_free(fstt *m);
 void cohere_describe(fstt *m);
-int cohere_transcribe(fstt *m, const float *pcm, int n, const char *lang, int clean, char *out, size_t cap);
+int cohere_transcribe(fstt *m, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft,
+                      int *ids);
 
 int parakeet_load(fstt *m);
 void parakeet_free(fstt *m);
 void parakeet_describe(fstt *m);
-int parakeet_transcribe(fstt *m, const float *pcm, int n, char *out, size_t cap);
+int parakeet_transcribe(fstt *m, const float *pcm, int n, int *ids);
 
 #endif

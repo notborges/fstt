@@ -18,7 +18,7 @@ public final class Fstt {
     public static let sampleRate = Int(FSTT_SAMPLE_RATE)
     public static let maxSeconds = Double(FSTT_MAX_SECONDS)
 
-    private let handle: OpaquePointer
+    fileprivate let handle: OpaquePointer
 
     /// Loads (memory-maps) a `.fstt` model. Loading is fast; weights are paged in on first use.
     public init(modelPath: String, threads: Int = 8, useSME: Bool = true) throws {
@@ -49,6 +49,12 @@ public final class Fstt {
         return String(cString: out)
     }
 
+    /// Starts a live dictation. Feed audio while it is recorded and call `transcribe()` for previews and once at the
+    /// end; see `Stream`.
+    public func startStream(language: String? = nil, clean: Bool = true) throws -> Stream {
+        try Stream(engine: self, language: language, clean: clean)
+    }
+
     /// Keeps the worker threads busy for about `milliseconds` so the CPU clocks ramp up. Apple Silicon needs about
     /// 40 ms of load after idle. Call it when a transcription is about to start.
     public func warm(milliseconds: Double = 40) { fstt_warm(handle, milliseconds) }
@@ -65,4 +71,35 @@ public final class Fstt {
 
     /// Model shape, weight type and kernels in use.
     public var info: String { String(cString: fstt_info(handle)) }
+}
+
+extension Fstt {
+    /// A live dictation. Every `transcribe()` result is exactly what `Fstt.transcribe` returns for all the audio fed so
+    /// far, and each result makes the next one faster with Cohere Transcribe. Uses its engine: do not run other
+    /// transcriptions on that engine at the same time.
+    public final class Stream {
+        private let engine: Fstt
+        private let stream: OpaquePointer
+
+        fileprivate init(engine: Fstt, language: String?, clean: Bool) throws {
+            guard let s = fstt_stream_start(engine.handle, language, clean ? 1 : 0) else { throw Failure.transcription }
+            self.engine = engine
+            stream = s
+        }
+
+        deinit { fstt_stream_free(stream) }
+
+        /// Appends 16 kHz mono float samples in [-1, 1]. Throws when the total would pass `Fstt.maxSeconds`.
+        public func feed(_ samples: [Float]) throws {
+            let r = samples.withUnsafeBufferPointer { fstt_stream_feed(stream, $0.baseAddress, Int32($0.count)) }
+            guard r == 0 else { throw Failure.clipTooLong(seconds: Fstt.maxSeconds) }
+        }
+
+        /// Transcribes all the audio fed so far.
+        public func transcribe() throws -> String {
+            var out = [CChar](repeating: 0, count: 16384)
+            guard fstt_stream_transcribe(stream, &out, out.count) >= 0 else { throw Failure.transcription }
+            return String(cString: out)
+        }
+    }
 }

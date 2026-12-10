@@ -98,6 +98,21 @@ The model file is not bundled. Ship the `.fstt` file with your app or download i
 (`scripts/download-cohere.sh` or `scripts/download-parakeet.sh`, then `fstt-convert`). Cohere's weights are
 Apache-2.0; NVIDIA's Parakeet weights are CC-BY-4.0, which requires crediting NVIDIA.
 
+**Live dictation.** Feed audio while it is recorded and ask for text at any time: a preview while the user speaks,
+then the final text on release. The final text is exactly what `transcribe` returns. Each preview also serves as a
+draft for the next pass, which halves Cohere Transcribe's decoding time on release (25 s clip, 8 threads: 88 →
+68 ms), and running previews keeps the CPU clocks up.
+
+```swift
+let stream = try stt.startStream(language: "en")
+try stream.feed(chunk)                 // as audio arrives
+let preview = try stream.transcribe()  // any time
+let text = try stream.transcribe()     // after the last chunk
+```
+
+In C: `fstt_stream_start`, `fstt_stream_feed`, `fstt_stream_transcribe`, `fstt_stream_free`. `build/fstt --live 1000
+clip.wav` replays a file as a dictation.
+
 **Latency after idle.** After about a second of idle, Apple Silicon needs about 40 ms of load to ramp up its clocks,
 so the first transcription runs about 15 ms slower. When one is about to start, for example when a dictation key
 is pressed, call `fstt_warm(m, 40)`.

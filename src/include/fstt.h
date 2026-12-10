@@ -47,6 +47,30 @@ int fstt_set_sme(fstt *m, int on);
  * clip that is too long, or no memory. */
 int fstt_transcribe(fstt *m, const float *pcm, int n_samples, const char *lang, int clean, char *out, size_t cap);
 
+/* Live dictation: feed audio while it is recorded and transcribe whenever text is wanted, for a preview while the
+ * user speaks and once more at the end. Every result is exactly what fstt_transcribe returns for all the audio fed
+ * so far. Each result also serves as a draft for the next one, which makes the final Cohere Transcribe pass faster:
+ * its decoder checks the draft instead of producing every token one at a time. Previews also keep the CPU clocks up
+ * (see fstt_warm). A stream runs on its handle: no calls on that handle may overlap.
+ *
+ *     fstt_stream *s = fstt_stream_start(m, "en", 1);
+ *     while (recording) {
+ *         fstt_stream_feed(s, chunk, n_chunk);
+ *         if (time_for_preview) fstt_stream_transcribe(s, text, sizeof text);
+ *     }
+ *     fstt_stream_transcribe(s, text, sizeof text);   // final text
+ *     fstt_stream_free(s);
+ */
+typedef struct fstt_stream fstt_stream;
+/* lang and clean as in fstt_transcribe. Returns NULL when out of memory. */
+fstt_stream *fstt_stream_start(fstt *m, const char *lang, int clean);
+/* Append n_samples of 16 kHz mono float audio. Returns -1 if the total would pass FSTT_MAX_SECONDS or memory runs
+ * out; the audio fed before stays. */
+int fstt_stream_feed(fstt_stream *s, const float *pcm, int n_samples);
+/* Transcribe all the audio fed so far. Same output and return value as fstt_transcribe. */
+int fstt_stream_transcribe(fstt_stream *s, char *out, size_t cap);
+void fstt_stream_free(fstt_stream *s);
+
 /* Keep every worker busy for about ms milliseconds so the CPU clocks ramp up. After a second of idle, Apple Silicon
  * needs about 40 ms of sustained load to reach full speed; a cold 10 s transcription at 8 threads runs about 15 ms
  * slower. Call it when a transcription is about to start. */
