@@ -40,7 +40,8 @@ int fstt_set_sme(fstt *m, int on);
 
 /* Transcribe pcm: n_samples of 16 kHz mono float audio in [-1, 1], of any length. Audio longer than 35 s is cut at
  * pauses into pieces of 20-35 s, transcribed one after another and joined. To split audio another way, pass pieces
- * of at most 35 s: those are never cut.
+ * of at most 35 s: those are never cut. A piece with no sound above -60 dBFS gives no text, and one the model starts
+ * repeating itself on is transcribed again in two halves.
  * lang:  ISO 639-1 code (en, pt, es, fr, de, it, nl, pl, el, ar, ja, ko, zh, vi), or NULL or "auto" to detect it.
  * clean: 1 drops fillers, false starts and repetitions; 0 keeps the speech verbatim.
  * Parakeet models ignore lang and clean.

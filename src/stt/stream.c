@@ -28,10 +28,9 @@ fstt_stream *fstt_stream_start(fstt *m, const char *lang, int clean) {
     s->m = m;
     s->clean = clean;
     if (lang) snprintf(s->lang, sizeof s->lang, "%s", lang);
-    s->draft = malloc(sizeof(int) * (size_t)m->max_tokens);
     s->done = calloc(1, 1);
     s->done_cap = 1;
-    if (piece_init(m, &s->p) || !s->draft || !s->done) {
+    if (piece_init(m, &s->p) || !(s->draft = malloc(sizeof(int) * (size_t)s->p.cap)) || !s->done) {
         fstt_stream_free(s);
         return NULL;
     }

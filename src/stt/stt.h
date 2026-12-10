@@ -50,6 +50,7 @@ struct fstt {
     uint8_t *arena;
     size_t arena_cap;
     fstt_stats stats;
+    int looped; /* the last model call stopped a decoder loop, see piece_run */
     char info[256];
 };
 
@@ -89,20 +90,24 @@ void glu_dwconv(pool *p, const float *in, int T, int d, const float *w, const fl
 
 /* Long audio: the length of the next piece of pcm[0, n), all of it when it fits in one model call. */
 int next_cut(const float *pcm, int n);
+/* The quietest moment of pcm[0, n) in its middle half. */
+int middle_cut(const float *pcm, int n);
 /* Append piece to the NUL-terminated text out[0, len), with a space between them except around scripts written
  * without spaces. Truncates to cap; returns the new length. */
 size_t text_join(char *out, size_t cap, size_t len, const char *piece);
 
-/* One model call: the token ids and text of the last piece transcribed, and the stage times summed over pieces. */
+/* The token ids and text of the last piece transcribed, and the stage times summed over pieces. */
 typedef struct {
-    int *ids, n_ids;
+    int *ids, n_ids, cap;
     char *text;
     fstt_stats sum;
 } piece;
 int piece_init(fstt *m, piece *p);
 void piece_free(piece *p);
 /* Transcribe pcm[0, n), n <= MAX_CLIP_SAMPLES. draft: an earlier transcript of the same audio, which can make
- * decoding faster but never changes the result (n_draft may be 0). Returns -1 when out of memory. */
+ * decoding faster but never changes the result (n_draft may be 0). Silent audio gives no text without running the
+ * model. When the decoder loops, the audio is transcribed again as two halves cut at a quiet moment: a shorter piece
+ * rarely loops in the same place, and speech that really repeats comes out the same. Returns -1 when out of memory. */
 int piece_run(fstt *m, piece *p, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft);
 
 /* Model entry points: transcribe one piece into ids (room for m->max_tokens) and return the token count, or -1. */

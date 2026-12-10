@@ -41,11 +41,13 @@ typedef struct {
     float *ck, *cv; /* cross-attention K/V [L][H][T][dk] */
     float *sk, *sv; /* self-attention K/V [L][Hkv][max_len][dk] */
     float *x, *h, *qkv, *att, *g, *mid, *scr, *logits;
+    int looped; /* the last run repeated itself and was cut, or ran out of room */
 } decoder;
 /* Carve decoder state and project the cross-attention K/V of the encoder output x[T]. */
 void decoder_init(fstt *m, decoder *ds, const float *x, int T, carver *cv);
 /* Greedy decoding after the prompt. draft (n_draft tokens, may be empty) is an earlier transcript to check ahead; it
- * changes the speed, never the output. seq needs room for max_len tokens; returns the number generated. */
+ * changes the speed, never the output. seq needs room for max_len tokens; returns the number generated. A loop (the
+ * same block of tokens over and over) ends the run with one copy of the block kept. */
 int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], const int *draft, int n_draft, int *seq);
 
 #endif

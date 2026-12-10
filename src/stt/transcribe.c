@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,10 +48,15 @@ size_t detokenize(const fstt *m, const int *toks, int n, char *out, size_t cap) 
     return w;
 }
 
+#define SILENCE 1e-3f /* peak amplitude below -60 dBFS: nothing to transcribe */
+#define SPLITS 2        /* times a looping piece is halved again */
+#define MIN_SPLIT (2 * FSTT_SAMPLE_RATE)
+
 int piece_init(fstt *m, piece *p) {
     memset(p, 0, sizeof *p);
-    p->ids = malloc(sizeof(int) * (size_t)m->max_tokens);
-    p->text = malloc((size_t)m->max_tokens * (size_t)(m->max_piece + 1) + 1);
+    p->cap = (1 << SPLITS) * m->max_tokens;
+    p->ids = malloc(sizeof(int) * (size_t)p->cap);
+    p->text = malloc((size_t)p->cap * (size_t)(m->max_piece + 1) + 1);
     if (p->ids && p->text) return 0;
     piece_free(p);
     return -1;
@@ -63,16 +69,7 @@ void piece_free(piece *p) {
     p->text = NULL;
 }
 
-int piece_run(fstt *m, piece *p, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft) {
-    memset(&m->stats, 0, sizeof m->stats);
-    if (boost_prepare(m)) return -1;
-    const int ng = m->co ? cohere_transcribe(m, pcm, n, lang, clean, draft, n_draft, p->ids)
-                         : parakeet_transcribe(m, pcm, n, p->ids);
-    if (ng < 0) return -1;
-    p->n_ids = ng;
-    detokenize(m, p->ids, ng, p->text, (size_t)m->max_tokens * (size_t)(m->max_piece + 1) + 1);
-    fstt_stats *t = &p->sum;
-    const fstt_stats *s = &m->stats;
+static void add_stats(fstt_stats *t, const fstt_stats *s) {
     t->mel_ms += s->mel_ms;
     t->sub_ms += s->sub_ms;
     t->enc_ms += s->enc_ms;
@@ -80,8 +77,38 @@ int piece_run(fstt *m, piece *p, const float *pcm, int n, const char *lang, int 
     t->dec_ms += s->dec_ms;
     t->total_ms += s->total_ms;
     t->n_frames += s->n_frames;
-    t->n_tokens += s->n_tokens;
     if (s->arena_bytes > t->arena_bytes) t->arena_bytes = s->arena_bytes;
+}
+
+/* Append the ids of pcm[0, n) to p->ids. */
+static int run(fstt *m, piece *p, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft,
+               int splits) {
+    float peak = 0.f;
+    for (int i = 0; i < n; i++) peak = fmaxf(peak, fabsf(pcm[i]));
+    if (peak < SILENCE) return 0;
+    memset(&m->stats, 0, sizeof m->stats);
+    m->looped = 0;
+    int *ids = p->ids + p->n_ids;
+    const int ng = m->co ? cohere_transcribe(m, pcm, n, lang, clean, draft, n_draft, ids)
+                         : parakeet_transcribe(m, pcm, n, ids);
+    if (ng < 0) return -1;
+    add_stats(&p->sum, &m->stats);
+    if (m->looped && splits && n >= MIN_SPLIT) {
+        const int c = middle_cut(pcm, n);
+        return run(m, p, pcm, c, lang, clean, NULL, 0, splits - 1) ||
+               run(m, p, pcm + c, n - c, lang, clean, NULL, 0, splits - 1) ? -1 : 0;
+    }
+    p->n_ids += ng;
+    p->sum.n_tokens += ng;
+    return 0;
+}
+
+int piece_run(fstt *m, piece *p, const float *pcm, int n, const char *lang, int clean, const int *draft, int n_draft) {
+    if (boost_prepare(m)) return -1;
+    p->n_ids = 0;
+    if (run(m, p, pcm, n, lang, clean, draft, n_draft, SPLITS)) return -1;
+    detokenize(m, p->ids, p->n_ids, p->text, (size_t)p->cap * (size_t)(m->max_piece + 1) + 1);
+    m->stats = p->sum;
     return 0;
 }
 

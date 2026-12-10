@@ -12,7 +12,8 @@
 #include "simd.h"
 
 #define XKV_ROWS 128 /* encoder frames per cross K/V projection chunk */
-#define RUNAWAY 24   /* stop after this many identical tokens in a row, keeping one */
+#define LOOP 24      /* a loop: the last tokens repeat a block this long or longer, 4 times or more */
+#define LOOP_BLOCK 64 /* longest block checked */
 #define GUESS 16     /* draft tokens checked per pass */
 #define ROWS (GUESS + 1 > NPROMPT ? GUESS + 1 : NPROMPT)
 
@@ -171,11 +172,16 @@ static void next_tokens(fstt *m, decoder *ds, int r0, int n, const boost_state *
     }
 }
 
-static int runaway(const int *seq, int n) {
-    if (n < RUNAWAY) return 0;
-    for (int r = 1; r < RUNAWAY; r++)
-        if (seq[n - 1 - r] != seq[n - 1]) return 0;
-    return 1;
+/* Tokens to drop so that a loop at the end of seq[0, n) is left with one copy of its block, or 0. */
+static int loop_tail(const int *seq, int n) {
+    for (int p = 1; p <= LOOP_BLOCK; p++) {
+        const int need = 3 * p > LOOP ? 3 * p : LOOP;
+        if (need + p > n) break;
+        int r = 0;
+        while (r < need && seq[n - 1 - r] == seq[n - 1 - r - p]) r++;
+        if (r == need) return need / p * p;
+    }
+    return 0;
 }
 
 /* Position in the draft right after the emitted tokens: the next draft token if it matches, else the occurrence of
@@ -199,23 +205,28 @@ typedef struct {
 int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], const int *draft, int n_draft, int *seq) {
     const fstt_cfg_t *c = &m->co->c;
     const int boost = boost_on(m);
-    int toks[ROWS], pred[ROWS], plain[ROWS], tok, n = 0, at = 0, pos = NPROMPT;
+    int toks[ROWS], pred[ROWS], plain[ROWS], tok, n = 0, at = 0, pos = NPROMPT, drop = 0;
     boost_state cur = {0}, bs[ROWS]; /* cur: matches after seq; bs[r]: after toks[0, r] */
     spec sp = {0};
+    ds->looped = 0;
     step(m, ds, prompt, NPROMPT, 0);
     bs[0] = cur;
     next_tokens(m, ds, NPROMPT - 1, 1, boost ? bs : NULL, plain, &tok);
     if (tok != plain[0]) sp = (spec){1, n, at, pos, plain[0], cur};
     for (;;) {
         if (tok == c->eos || pos >= c->max_len) {
-            if (!sp.on) break;
+            if (!sp.on) {
+                ds->looped = tok != c->eos;
+                return n;
+            }
             n = sp.n, at = sp.at, pos = sp.pos, tok = sp.tok, cur = sp.s, sp.on = 0;
             continue;
         }
         seq[n++] = tok;
-        if (runaway(seq, n)) return n - (RUNAWAY - 1);
+        drop = loop_tail(seq, n);
         if (boost && boost_next(m, &cur, tok)) sp.on = 0;
-        if (sp.on && !cur.n) {
+        if (drop && !sp.on) break;
+        if (sp.on && (drop || !cur.n)) {
             n = sp.n, at = sp.at, pos = sp.pos, tok = sp.tok, cur = sp.s, sp.on = 0;
             continue;
         }
@@ -231,19 +242,17 @@ int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], const int *draf
         }
         step(m, ds, toks, k + 1, pos);
         next_tokens(m, ds, 0, k + 1, boost ? bs : NULL, plain, pred);
-        int j = 0, back = 0;
+        int j = 0;
         while (j < k && pred[j] == toks[j + 1] && (sp.on || plain[j] == pred[j])) {
             seq[n++] = toks[j + 1];
-            if (runaway(seq, n)) return n - (RUNAWAY - 1);
+            drop = loop_tail(seq, n);
             if (boost && boost_next(m, &cur, toks[j + 1])) sp.on = 0;
-            if (sp.on && !cur.n) {
-                back = 1;
-                break;
-            }
+            if (drop || (sp.on && !cur.n)) break;
             at = realign(draft, n_draft, seq, n, at);
             j++;
         }
-        if (back) {
+        if (drop && !sp.on) break;
+        if (sp.on && (drop || !cur.n)) {
             n = sp.n, at = sp.at, pos = sp.pos, tok = sp.tok, cur = sp.s, sp.on = 0;
             continue;
         }
@@ -251,5 +260,6 @@ int decoder_run(fstt *m, decoder *ds, const int prompt[NPROMPT], const int *draf
         pos += j + 1;
         if (!sp.on && tok != plain[j]) sp = (spec){1, n, at, pos, plain[j], cur};
     }
-    return n;
+    ds->looped = 1;
+    return n - drop;
 }

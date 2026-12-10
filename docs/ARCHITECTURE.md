@@ -90,6 +90,20 @@ call would cut. So a stream cuts at the same places as `fstt_transcribe` and giv
 each piece during the dictation. Callers with their own pause detection pass pieces of 35 s or less, which are never
 cut.
 
+## Silence and loops
+
+Cohere Transcribe normalizes each mel band over the clip, so digital silence (all zeros, as from a muted microphone)
+becomes a flat input the model reads as average speech: it invents a sentence and repeats it until the token limit,
+"I'm gonna go ahead and do this." over and over. Faint noise, even one bit of it, does not do this. So a piece whose
+peak is below -60 dBFS gives no text without running the model, for every model.
+
+Cohere's decoder can still loop on unusual audio. A loop is the same block of tokens, up to 64 long, repeated at the
+end of the transcript for 24 tokens or more and at least 4 times; 8 spoken "thank you"s are below that. The decoder
+then stops and keeps one copy of the block, and the piece is transcribed again as two halves cut at the quietest
+300 ms of its middle half, up to twice. A shorter piece rarely loops in the same place, and speech that really
+repeats comes out the same from the halves. Stopping early also saves the time a loop spends running to the token
+limit. A loop that starts inside a vocabulary speculation undoes the speculation instead.
+
 ## Custom vocabulary
 
 Neither model takes a vocabulary as input (Cohere Transcribe's prompt has no slot for free text), so phrases are

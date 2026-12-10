@@ -50,6 +50,7 @@ int cohere_transcribe(fstt *m, const float *pcm, int n, const char *lang, int cl
     const int prompt[NPROMPT] = {c->start, c->ctx, c->bos, c->pnc, clean ? c->clean : c->verbatim, language_token(c, lang)};
     const int ng = decoder_run(m, &ds, prompt, draft, n_draft, ids);
     const double t5 = now_ms();
+    m->looped = ds.looped;
 
     m->stats.mel_ms = t1 - t0;
     m->stats.sub_ms = t2 - t1;
