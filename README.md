@@ -107,15 +107,20 @@ left: after 97 s of speech, Parakeet 110M needs 13 ms and Cohere Transcribe 27 m
 draft for the next pass, which halves Cohere Transcribe's decoding time on release (25 s clip, 8 threads: 88 →
 68 ms), and running previews keeps the CPU clocks up.
 
+Previews run on half of the engine's threads by default, which uses about a third less CPU for previews about 30%
+slower; set `previewThreads` to trade one for the other. The final text always uses every thread. A preview with no
+new audio since the last one returns the same text without running the model.
+
 ```swift
 let stream = try stt.startStream(language: "en")
 try stream.feed(chunk)                 // as audio arrives
-let preview = try stream.transcribe()  // any time
+let preview = try stream.preview()     // any time
 let text = try stream.transcribe()     // after the last chunk
 ```
 
-In C: `fstt_stream_start`, `fstt_stream_feed`, `fstt_stream_transcribe`, `fstt_stream_free`. `build/fstt --live 1000
-clip.wav` replays a file as a dictation.
+In C: `fstt_stream_start`, `fstt_stream_feed`, `fstt_stream_preview`, `fstt_stream_transcribe`,
+`fstt_stream_set_preview_threads`, `fstt_stream_free`. `build/fstt --live 1000 clip.wav` replays a file as a
+dictation.
 
 **Latency after idle.** After about a second of idle, Apple Silicon needs about 40 ms of load to ramp up its clocks,
 so the first transcription runs about 15 ms slower. When one is about to start, for example when a dictation key

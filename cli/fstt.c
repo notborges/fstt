@@ -82,6 +82,7 @@ static void usage(const char *argv0) {
             "  --no-sme      do not use the SME2 matrix units of M4 and later chips\n"
             "  --live MS     replay each file as a dictation: feed MS of audio at a time and print a preview after\n"
             "                each, then the final text and the time of the final pass\n"
+            "  --preview-threads N  with --live: threads for previews (default: half of -t)\n"
             "  --bench N     transcribe each file N more times and print timing statistics\n"
             "  --idle MS     with --bench: sleep MS before each run, as between dictations\n"
             "  --warm MS     with --bench: ramp up the CPU clocks for MS before each run\n"
@@ -98,15 +99,16 @@ static int default_threads(void) {
 
 /* Feed pcm in step_ms chunks with a preview after each, as an app would while recording, then transcribe once more. */
 static void live(fstt *m, const char *name, const float *pcm, int n, const char *lang, int clean, int step_ms,
-                 char *text, size_t cap) {
+                 int preview_threads, char *text, size_t cap) {
     fstt_stream *st = fstt_stream_start(m, lang, clean);
     if (!st) { fprintf(stderr, "fstt: out of memory\n"); return; }
+    fstt_stream_set_preview_threads(st, preview_threads);
     const int step = step_ms * 16;
     for (int at = 0; at < n; at += step) {
         fstt_stream_feed(st, pcm + at, n - at < step ? n - at : step);
         if (at + step >= n) break;
         const double t0 = now_ms();
-        fstt_stream_transcribe(st, text, cap);
+        fstt_stream_preview(st, text, cap);
         fprintf(stderr, "[fstt] %5.2f s, preview %.1f ms: %s\n", (at + step) / 16000.0, now_ms() - t0, text);
     }
     const double t0 = now_ms();
@@ -122,7 +124,7 @@ static void live(fstt *m, const char *name, const float *pcm, int n, const char 
 
 int main(int argc, char **argv) {
     const char *model = NULL, *lang = NULL;
-    int clean = 1, threads = default_threads(), bench = 0, first = 0, idle_ms = 0, sme = 1, live_ms = 0;
+    int clean = 1, threads = default_threads(), bench = 0, first = 0, idle_ms = 0, sme = 1, live_ms = 0, preview_threads = 0;
     double warm_ms = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-m") && i + 1 < argc) model = argv[++i];
@@ -132,6 +134,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--no-sme")) sme = 0;
         else if (!strcmp(argv[i], "-t") && i + 1 < argc) threads = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--live") && i + 1 < argc) live_ms = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--preview-threads") && i + 1 < argc) preview_threads = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--bench") && i + 1 < argc) bench = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--idle") && i + 1 < argc) idle_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--warm") && i + 1 < argc) warm_ms = atof(argv[++i]);
@@ -160,7 +163,7 @@ int main(int argc, char **argv) {
         char *text = malloc(cap);
         if (!text) { fprintf(stderr, "fstt: out of memory\n"); free(pcm); continue; }
         if (live_ms > 0) {
-            live(m, argv[i], pcm, n, lang, clean, live_ms, text, cap);
+            live(m, argv[i], pcm, n, lang, clean, live_ms, preview_threads, text, cap);
             free(text);
             free(pcm);
             continue;

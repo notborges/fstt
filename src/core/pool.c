@@ -21,6 +21,7 @@ typedef struct {
 
 struct pool {
     int n;
+    _Atomic int active; /* workers with tid >= active sleep until it is raised */
     pthread_t *th;
     pthread_mutex_t mu;
     pthread_cond_t cv;
@@ -62,6 +63,13 @@ static void *worker(void *a) {
     free(a);
     unsigned long long last = now_ns();
     while (!atomic_load_explicit(&p->quit, memory_order_relaxed)) {
+        if (tid >= atomic_load_explicit(&p->active, memory_order_relaxed)) {
+            pthread_mutex_lock(&p->mu);
+            while (tid >= atomic_load(&p->active) && !atomic_load(&p->quit)) pthread_cond_wait(&p->cv, &p->mu);
+            pthread_mutex_unlock(&p->mu);
+            last = now_ns();
+            continue;
+        }
         if (try_work(p, tid)) { last = now_ns(); continue; }
         if (now_ns() - last < SPIN_NS) continue;
         const uint64_t seen = atomic_load(&p->next) >> 32;
@@ -80,6 +88,7 @@ pool *pool_new(int n) {
     pool *p = calloc(1, sizeof *p);
     if (!p) return NULL;
     p->n = n;
+    p->active = n;
     pthread_mutex_init(&p->mu, NULL);
     pthread_cond_init(&p->cv, NULL);
     if (n > 1) {
@@ -111,11 +120,21 @@ void pool_free(pool *p) {
     free(p);
 }
 
-int pool_size(const pool *p) { return p ? p->n : 1; }
+int pool_size(const pool *p) { return p ? p->active : 1; }
+int pool_capacity(const pool *p) { return p ? p->n : 1; }
+
+void pool_set_active(pool *p, int n) {
+    if (!p) return;
+    n = n < 1 ? 1 : n > p->n ? p->n : n;
+    pthread_mutex_lock(&p->mu);
+    atomic_store(&p->active, n);
+    pthread_cond_broadcast(&p->cv);
+    pthread_mutex_unlock(&p->mu);
+}
 
 void pool_run(pool *p, int n_tasks, pool_fn fn, void *ctx) {
     if (n_tasks <= 0) return;
-    if (!p || p->n == 1 || n_tasks == 1) {
+    if (!p || p->active == 1 || n_tasks == 1) {
         for (int t = 0; t < n_tasks; t++) fn(ctx, t, 0);
         return;
     }

@@ -59,20 +59,28 @@ int fstt_transcribe(fstt *m, const float *pcm, int n_samples, const char *lang, 
  *     fstt_stream *s = fstt_stream_start(m, "en", 1);
  *     while (recording) {
  *         fstt_stream_feed(s, chunk, n_chunk);
- *         if (time_for_preview) fstt_stream_transcribe(s, text, sizeof text);
+ *         if (time_for_preview) fstt_stream_preview(s, text, sizeof text);
  *     }
  *     fstt_stream_transcribe(s, text, sizeof text);   // final text
  *     fstt_stream_free(s);
- */
+ *
+ * Previews run on fewer threads: on an M4 Pro dictating at one preview per second, half of 8 threads makes previews
+ * about 30% slower and uses about a third less CPU. The final text always uses every thread. */
 typedef struct fstt_stream fstt_stream;
 /* lang and clean as in fstt_transcribe. Returns NULL when out of memory. */
 fstt_stream *fstt_stream_start(fstt *m, const char *lang, int clean);
 /* Append n_samples of 16 kHz mono float audio. Only copies; transcription happens in fstt_stream_transcribe.
  * Returns -1 when out of memory; the audio fed before stays. */
 int fstt_stream_feed(fstt_stream *s, const float *pcm, int n_samples);
-/* Transcribe all the audio fed so far. Same output and return value as fstt_transcribe. Timings in
- * fstt_last_stats cover this call only. */
+/* Transcribe all the audio fed so far on every thread of the handle. Same output and return value as
+ * fstt_transcribe. When no audio arrived since the last result, returns that text without transcribing again.
+ * Timings in fstt_last_stats cover the work this call did. */
 int fstt_stream_transcribe(fstt_stream *s, char *out, size_t cap);
+/* The same text, computed on the preview threads. */
+int fstt_stream_preview(fstt_stream *s, char *out, size_t cap);
+/* Threads for previews, counting the caller, at most the handle's. 0 (the default) means half of the handle's,
+ * rounded up. */
+void fstt_stream_set_preview_threads(fstt_stream *s, int n);
 void fstt_stream_free(fstt_stream *s);
 
 /* Keep every worker busy for about ms milliseconds so the CPU clocks ramp up. After a second of idle, Apple Silicon

@@ -39,7 +39,9 @@ struct fstt {
     struct parakeet *pk;
 
     pool *pool;
-    int nthreads, sme;
+    int threads;  /* set by fstt_set_threads */
+    int nthreads; /* in use right now: threads, or fewer for a stream preview */
+    int sme;
     gemm_ctx g;
     uint8_t *arena;
     size_t arena_cap;
@@ -56,6 +58,9 @@ static inline float *carve(carver *c, size_t n_floats) {
 }
 /* Grow the arena to hold n_floats (alignment slack included by the caller) and start carving at its beginning. */
 int arena_reserve(fstt *m, size_t n_floats, carver *cv);
+
+/* Run on n threads (counting the caller) until changed again, creating them if needed. */
+void use_threads(fstt *m, int n);
 
 /* Map the front-end and subsampling weights (fe.*, sub.*) and the vocabulary (vocab, tok.meta). */
 void load_frontend(fstt *m, int n_mel, int C, int d, int relu);

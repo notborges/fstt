@@ -48,8 +48,8 @@ public final class Fstt {
         return String(cString: out)
     }
 
-    /// Starts a live dictation. Feed audio while it is recorded and call `transcribe()` for previews and once at the
-    /// end; see `Stream`.
+    /// Starts a live dictation. Feed audio while it is recorded, call `preview()` while recording and `transcribe()`
+    /// once at the end; see `Stream`.
     public func startStream(language: String? = nil, clean: Bool = true) throws -> Stream {
         try Stream(engine: self, language: language, clean: clean)
     }
@@ -73,9 +73,9 @@ public final class Fstt {
 }
 
 extension Fstt {
-    /// A live dictation. Every `transcribe()` result is exactly what `Fstt.transcribe` returns for all the audio fed so
-    /// far, and each result makes the next one faster with Cohere Transcribe. Uses its engine: do not run other
-    /// transcriptions on that engine at the same time.
+    /// A live dictation. Every result is exactly what `Fstt.transcribe` returns for all the audio fed so far, and each
+    /// result makes the next one faster with Cohere Transcribe. Uses its engine: do not run other transcriptions on
+    /// that engine at the same time.
     public final class Stream {
         private let engine: Fstt
         private let stream: OpaquePointer
@@ -96,10 +96,22 @@ extension Fstt {
             samplesFed += samples.count
         }
 
-        /// Transcribes all the audio fed so far.
-        public func transcribe() throws -> String {
+        /// Threads for `preview()`, at most the engine's. 0 (the default) means half of the engine's threads: previews
+        /// take a little longer and use much less CPU.
+        public var previewThreads = 0 {
+            didSet { fstt_stream_set_preview_threads(stream, Int32(previewThreads)) }
+        }
+
+        /// Transcribes all the audio fed so far on every thread of the engine.
+        public func transcribe() throws -> String { try run(fstt_stream_transcribe) }
+
+        /// Transcribes all the audio fed so far on the preview threads. Returns the last result again, without work,
+        /// when no audio arrived since.
+        public func preview() throws -> String { try run(fstt_stream_preview) }
+
+        private func run(_ fn: (OpaquePointer?, UnsafeMutablePointer<CChar>?, Int) -> Int32) throws -> String {
             var out = [CChar](repeating: 0, count: Fstt.textCapacity(samples: samplesFed))
-            guard fstt_stream_transcribe(stream, &out, out.count) >= 0 else { throw Failure.transcription }
+            guard fn(stream, &out, out.count) >= 0 else { throw Failure.transcription }
             return String(cString: out)
         }
     }

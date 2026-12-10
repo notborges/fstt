@@ -17,6 +17,8 @@ struct fstt_stream {
     size_t done_len, done_cap;
     piece p;
     int *draft, n_draft;
+    int fresh;           /* p.text is the text of all of pcm[0, n) */
+    int preview_threads; /* 0: half of the handle's threads */
 };
 
 fstt_stream *fstt_stream_start(fstt *m, const char *lang, int clean) {
@@ -47,6 +49,7 @@ int fstt_stream_feed(fstt_stream *s, const float *pcm, int n) {
     }
     memcpy(s->pcm + s->n, pcm, sizeof(float) * (size_t)n);
     s->n += n;
+    if (n) s->fresh = 0;
     return 0;
 }
 
@@ -58,8 +61,13 @@ static int run(fstt_stream *s, int n) {
     return 0;
 }
 
-int fstt_stream_transcribe(fstt_stream *s, char *out, size_t cap) {
+static int transcribe(fstt_stream *s, char *out, size_t cap) {
     if (cap) out[0] = 0;
+    if (s->fresh) {
+        memset(&s->m->stats, 0, sizeof s->m->stats);
+        const size_t len = text_join(out, cap, 0, s->done);
+        return (int)text_join(out, cap, len, s->p.text);
+    }
     memset(&s->p.sum, 0, sizeof s->p.sum);
     while (s->n > MAX_CLIP_SAMPLES) {
         const int c = next_cut(s->pcm, s->n);
@@ -76,10 +84,24 @@ int fstt_stream_transcribe(fstt_stream *s, char *out, size_t cap) {
         s->n -= c;
     }
     if (run(s, s->n)) return -1;
+    s->fresh = 1;
     s->m->stats = s->p.sum;
     const size_t len = text_join(out, cap, 0, s->done);
     return (int)text_join(out, cap, len, s->p.text);
 }
+
+int fstt_stream_transcribe(fstt_stream *s, char *out, size_t cap) { return transcribe(s, out, cap); }
+
+int fstt_stream_preview(fstt_stream *s, char *out, size_t cap) {
+    fstt *m = s->m;
+    const int n = s->preview_threads ? s->preview_threads : (m->threads + 1) / 2;
+    use_threads(m, n < m->threads ? n : m->threads);
+    const int r = transcribe(s, out, cap);
+    use_threads(m, m->threads);
+    return r;
+}
+
+void fstt_stream_set_preview_threads(fstt_stream *s, int n) { s->preview_threads = n < 0 ? 0 : n; }
 
 void fstt_stream_free(fstt_stream *s) {
     if (!s) return;

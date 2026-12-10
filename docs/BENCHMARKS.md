@@ -85,6 +85,23 @@ Warm median ms, Cohere Transcribe; "plain" is `fstt_transcribe` on the same clip
 Over all 28 clips in both modes, the final texts equal the plain ones (112/112, at 1 and 8 threads), and the
 decoder takes 3x less time in total. Parakeet's decoder is already about 1-3 ms, so it gains nothing here.
 
+Preview threads, `build/fstt -t 8 --live 1000 --preview-threads N` on the en 25 s clip: 24 previews, then the final
+pass on 8 threads. CPU is the whole process, in seconds.
+
+| model | preview threads | preview avg | last preview | final pass | CPU |
+|---|---:|---:|---:|---:|---:|
+| Cohere Transcribe | 8 | 38.6 | 64.7 | 67 | 8.2 |
+| Cohere Transcribe | 4 | 52.2 | 81.4 | 66 | 5.5 |
+| Cohere Transcribe | 2 | 79.4 | 142.3 | 67 | 4.5 |
+| Parakeet 110M | 8 | 17.4 | 31.1 | 31 | 3.7 |
+| Parakeet 110M | 4 | 21.4 | 47.0 | 32 | 2.4 |
+| Parakeet 110M | 2 | 33.3 | 64.1 | 32 | 1.9 |
+| Parakeet v3 | 8 | 56.3 | 107.8 | 99 | 11.2 |
+| Parakeet v3 | 4 | 71.6 | 140.7 | 111 | 8.2 |
+| Parakeet v3 | 2 | 103.3 | 159.3 | 108 | 5.4 |
+
+Half the threads, the default, saves about a third of the CPU.
+
 ## Parakeet
 
 Same machine and method, `bench/bench.py models/parakeet-110m.q8.fstt --threads 1,8 --quick` (and the same for

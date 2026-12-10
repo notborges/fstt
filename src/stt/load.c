@@ -77,12 +77,18 @@ void fstt_free(fstt *m) {
 
 void fstt_set_threads(fstt *m, int n) {
     if (n < 1) n = 1;
-    if (m->pool && m->nthreads == n) return;
-    pool_free(m->pool);
-    m->pool = pool_new(n);
-    m->nthreads = n;
-    m->g.pool = m->pool;
-    m->g.nthreads = n;
+    m->threads = n;
+    use_threads(m, n);
+}
+
+void use_threads(fstt *m, int n) {
+    if (!m->pool || n > pool_capacity(m->pool)) {
+        pool_free(m->pool);
+        m->pool = pool_new(n);
+        m->g.pool = m->pool;
+    }
+    pool_set_active(m->pool, n);
+    m->nthreads = m->g.nthreads = pool_size(m->pool);
 }
 
 int fstt_set_sme(fstt *m, int on) {
