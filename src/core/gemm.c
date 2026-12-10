@@ -2,6 +2,7 @@
  * Every path produces bit-identical results. */
 #pragma clang fp contract(off)
 #include "gemm.h"
+#include "pages.h"
 
 #include <Accelerate/Accelerate.h>
 #include <stdatomic.h>
@@ -117,10 +118,19 @@ static void quant_par(gemm_ctx *g, const float *x, int M, int K) {
     pool_run(g->pool, (M + q.rows_per - 1) / q.rows_per, quant_task, &q);
 }
 
+static void release_q(gemm_ctx *g) {
+    pages_unmap(g->qbuf, g->qcap);
+    pages_unmap(g->apbuf, g->qcap);
+    pages_unmap(g->qscale, g->qcap / 16 * sizeof(float));
+    g->qbuf = g->apbuf = NULL;
+    g->qscale = NULL;
+    g->qcap = 0;
+}
+
 static int32_t *acc_buf(gemm_ctx *g, size_t n) {
     if (n > g->acc_cap) {
-        free(g->acc32);
-        g->acc32 = malloc(n * sizeof(int32_t));
+        pages_unmap(g->acc32, g->acc_cap * sizeof(int32_t));
+        g->acc32 = pages_map(n * sizeof(int32_t));
         g->acc_cap = g->acc32 ? n : 0;
     }
     return g->acc32;
@@ -136,14 +146,12 @@ int gemm_run(gemm_ctx *g, const mat *W, const float *x, int M, const float *bias
     }
     const size_t need = (size_t)((M + 31) & ~31) * K;
     if (need > g->qcap) {
-        free(g->qbuf);
-        free(g->apbuf);
-        free(g->qscale);
+        release_q(g);
         g->qcap = need * 2;
-        g->qbuf = malloc(g->qcap);
-        g->apbuf = malloc(g->qcap);
-        g->qscale = malloc(g->qcap / 16 * sizeof(float));
-        if (!g->qbuf || !g->apbuf || !g->qscale) { g->qcap = 0; return -1; }
+        g->qbuf = pages_map(g->qcap);
+        g->apbuf = pages_map(g->qcap);
+        g->qscale = pages_map(g->qcap / 16 * sizeof(float));
+        if (!g->qbuf || !g->apbuf || !g->qscale) { release_q(g); return -1; }
     }
     const int nt = g->nthreads, np = N / 32;
     /* Raw int32 results go straight into y (the epilogue scales them in place) unless the GEMM accumulates. */
@@ -183,12 +191,8 @@ int gemm_run(gemm_ctx *g, const mat *W, const float *x, int M, const float *bias
 }
 
 void gemm_ctx_free(gemm_ctx *g) {
-    free(g->qbuf);
-    free(g->apbuf);
-    free(g->acc32);
-    free(g->qscale);
-    g->qbuf = g->apbuf = NULL;
+    release_q(g);
+    pages_unmap(g->acc32, g->acc_cap * sizeof(int32_t));
     g->acc32 = NULL;
-    g->qscale = NULL;
-    g->qcap = g->acc_cap = 0;
+    g->acc_cap = 0;
 }

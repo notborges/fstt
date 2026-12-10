@@ -4,14 +4,16 @@
 #include <string.h>
 
 #include "boost.h"
+#include "pages.h"
 #include "stt.h"
 
 int arena_reserve(fstt *m, size_t n_floats, carver *cv) {
     const size_t bytes = n_floats * sizeof(float);
     if (bytes > m->arena_cap) {
-        free(m->arena);
-        m->arena = malloc(bytes + 64);
-        m->arena_cap = m->arena ? bytes : 0;
+        pages_unmap(m->arena, m->arena_cap);
+        const size_t cap = bytes + bytes / 4; /* room for a stream to grow a while before mapping again */
+        m->arena = pages_map(cap);
+        m->arena_cap = m->arena ? cap : 0;
         if (!m->arena) return -1;
     }
     m->stats.arena_bytes = bytes;

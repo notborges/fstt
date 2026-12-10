@@ -4,6 +4,7 @@
 
 #include "boost.h"
 #include "ops.h"
+#include "pages.h"
 #include "stt.h"
 
 void load_frontend(fstt *m, int n_mel, int C, int d, int relu) {
@@ -72,7 +73,7 @@ void fstt_free(fstt *m) {
     pool_free(m->pool);
     gemm_ctx_free(&m->g);
     free(m->vocab);
-    free(m->arena);
+    pages_unmap(m->arena, m->arena_cap);
     mf_close(&m->f);
     free(m);
 }
