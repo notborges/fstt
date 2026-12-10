@@ -10,7 +10,7 @@ memory-mapped int8 models on the CPU alone:
 - [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3): 25 European languages, detected
   automatically
 
-- **Fast.** With Cohere Transcribe, a 10 s clip transcribes in about 38 ms on an M4 Pro (8 threads, its fastest setting), about 107 ms
+- **Fast.** With Cohere Transcribe, a 10 s clip transcribes in about 36 ms on an M4 Pro (8 threads, its fastest setting), about 107 ms
   on one thread. On M4 and later the big matrix multiplications run on the SME2 matrix units; every Apple Silicon
   chip gets a tuned NEON path.
 - **Small.** The 444 MB model is used in place from a read-only file mapping, so it does not count as app memory.
@@ -151,12 +151,12 @@ is used on M4 and later.
 
 | clip | threads | Cohere Transcribe Nano | Parakeet 110M | Parakeet v3 |
 |---|---:|---:|---:|---:|
-| 5 s | 1 | 143 / 54 ms | 43 / 19 ms | 199 / 58 ms |
-| 5 s | 8 | 30 / 22 ms | 9 / 7 ms | 35 / 22 ms |
-| 10 s | 1 | 277 / 107 ms | 83 / 37 ms | 387 / 109 ms |
-| 10 s | 8 | 52 / 40 ms | 16 / 13 ms | 63 / 38 ms |
-| 25 s | 1 | 676 / 265 ms | 217 / 102 ms | 980 / 302 ms |
-| 25 s | 8 | 129 / 91 ms | 39 / 32 ms | 155 / 108 ms |
+| 5 s | 1 | 136 / 56 ms | 44 / 19 ms | 199 / 57 ms |
+| 5 s | 8 | 26 / 22 ms | 9 / 8 ms | 35 / 22 ms |
+| 10 s | 1 | 261 / 107 ms | 85 / 37 ms | 378 / 108 ms |
+| 10 s | 8 | 48 / 36 ms | 16 / 14 ms | 62 / 39 ms |
+| 25 s | 1 | 648 / 260 ms | 219 / 101 ms | 970 / 301 ms |
+| 25 s | 8 | 112 / 82 ms | 38 / 32 ms | 154 / 111 ms |
 
 M1-M3 chips have fewer and slower cores than an M4 Pro, so expect their NEON times to be higher than this column.
 

@@ -41,18 +41,18 @@ Median warm latency. "NEON" is `--no-sme`, which is also what M1-M3 chips run.
 
 | clip | threads | NEON | SME2 |
 |---|---:|---:|---:|
-| en 5 s | 1 | 143 ms | 54 ms |
-| en 5 s | 2 | 76 ms | 37 ms |
-| en 5 s | 4 | 42 ms | 25 ms |
-| en 5 s | 8 | 30 ms | 22 ms |
-| pt 10 s | 1 | 277 ms | 107 ms |
-| pt 10 s | 2 | 147 ms | 74 ms |
-| pt 10 s | 4 | 80 ms | 46 ms |
-| pt 10 s | 8 | 52 ms | 40 ms |
-| en 25 s | 1 | 676 ms | 265 ms |
-| en 25 s | 2 | 358 ms | 151 ms |
-| en 25 s | 4 | 188 ms | 140 ms |
-| en 25 s | 8 | 129 ms | 91 ms |
+| en 5 s | 1 | 136 ms | 56 ms |
+| en 5 s | 2 | 72 ms | 37 ms |
+| en 5 s | 4 | 39 ms | 25 ms |
+| en 5 s | 8 | 26 ms | 22 ms |
+| pt 10 s | 1 | 261 ms | 107 ms |
+| pt 10 s | 2 | 140 ms | 61 ms |
+| pt 10 s | 4 | 77 ms | 43 ms |
+| pt 10 s | 8 | 48 ms | 36 ms |
+| en 25 s | 1 | 648 ms | 260 ms |
+| en 25 s | 2 | 345 ms | 171 ms |
+| en 25 s | 4 | 185 ms | 137 ms |
+| en 25 s | 8 | 112 ms | 82 ms |
 
 ## Memory
 
@@ -173,12 +173,12 @@ NEON only (`--no-sme`, what M1-M3 chips run), median ms:
 
 | clip | threads | 110M | v3 |
 |---|---:|---:|---:|
-| en 5 s | 1 | 42.5 | 199.3 |
-| en 5 s | 8 | 8.9 | 34.9 |
-| pt 10 s | 1 | 82.8 | 387.1 |
-| pt 10 s | 8 | 16.2 | 63.1 |
-| en 25 s | 1 | 216.7 | 980.4 |
-| en 25 s | 8 | 38.7 | 155.2 |
+| en 5 s | 1 | 44.2 | 199.3 |
+| en 5 s | 8 | 9.2 | 34.7 |
+| pt 10 s | 1 | 85.0 | 377.9 |
+| pt 10 s | 8 | 16.0 | 61.5 |
+| en 25 s | 1 | 219.4 | 970.3 |
+| en 25 s | 8 | 38.1 | 154.1 |
 
 The transducer decoder is cheap: one single-row product per step, and the LSTM only after a token, so nearly all
 the time is in the encoder. The 110M encoder at 8 threads is bound by synchronization more than arithmetic: its
